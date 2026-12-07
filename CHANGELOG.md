@@ -6,6 +6,16 @@ All notable changes to SW Pack. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
+### Added
+
+- Step 4 is now its own page. Before anything is written it shows where the
+  zips will be saved, with a button to choose another folder, and the name of
+  every zip. Each zip starts with the assembly's file name and can be renamed;
+  two zips with the same name, or a renamed Onshape zip, get a warning.
+  Nothing is packed until you press **Pack**.
+
 ## [0.4.0] - 2026-12-07
 
 ### Changed
@@ -77,7 +87,8 @@ All notable changes to SW Pack. The format follows
 - Choosable destination folder.
 - Command line with `--root`, `--asm`, `--folder`, `--top-only`, `--out` and `--check`.
 
-[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Kryckan/sw-pack/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Kryckan/sw-pack/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Kryckan/sw-pack/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Kryckan/sw-pack/releases/tag/v0.2.0

@@ -220,3 +220,20 @@ search.add_tip = Lägg till en eller flera mappar där detaljer kan finnas, till
 search.remove = Sluta leta i den här mappen
 search.assembly_folder = Mapp med dina sammanställningar
 search.dialog = Mapp att leta efter detaljer i
+
+# step 4: where to save and zip names
+check.continue = Fortsätt
+review.title = Packa
+review.subtitle = Välj var zip-filerna ska sparas och vad de ska heta. Inget har skrivits ännu.
+review.save_to = Spara i
+review.run_folder = Varje körning får en egen mapp här, namngiven med datum och tid, med zip-filerna och en rapport.
+review.zips = Zip-filer
+review.col_name = Namn på zip-filen
+review.name_tip = Zip-filens namn. Från början samma som sammanställningens filnamn.
+review.duplicate = En annan zip-fil heter också ”{name}”, så en av dem får ett nummer.
+review.onshape_name = Onshape förväntar sig att zip-filen heter som toppsammanställningen (”{name}”). Behåll det namnet om du importerar i Onshape.
+review.reset = Återställ
+review.reset_tip = Använd sammanställningens namn: {name}
+review.footer = {zips}, {size} att packa
+review.zip_count.one = {n} zip-fil
+review.zip_count.other = {n} zip-filer

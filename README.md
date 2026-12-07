@@ -113,8 +113,11 @@ last saved the missing files so you know what to look for.
   <img src="docs/screenshots/check-dark.png" width="820" alt="Steps 2 and 3 in dark mode: a part library was added and one assembly still misses a part">
 </p>
 
-**4. Pack.** Choose where to save, then pack. You see each file as it is added
-and how long is left. You can stop at any time; finished zips are kept.
+**4. Pack.** See where the zips will be saved and what each one is called,
+before anything is written. Choose another folder if you like, and rename a zip
+if you need to; each starts with the assembly's file name. Then press **Pack**.
+You see each file as it is added and how long is left. You can stop at any
+time; finished zips are kept.
 
 **5. Done.** Every run gets its own folder, named with the date and time, with
 one zip per assembly and `export_report.txt`.

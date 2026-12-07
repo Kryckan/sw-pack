@@ -226,3 +226,20 @@ search.add_tip = Add one or more folders where parts may be, for example a libra
 search.remove = Stop looking in this folder
 search.assembly_folder = Folder with your assemblies
 search.dialog = Folder to look in for parts
+
+# step 4: where to save and zip names
+check.continue = Continue
+review.title = Pack
+review.subtitle = Choose where to save and what to call each zip. Nothing has been written yet.
+review.save_to = Save to
+review.run_folder = Each run gets its own folder in here, named with the date and time, with the zips and a report.
+review.zips = Zips
+review.col_name = Zip name
+review.name_tip = The name of the zip. It starts as the assembly’s file name.
+review.duplicate = Another zip is also called “{name}”, so one of them gets a number added.
+review.onshape_name = Onshape expects the zip to have the same name as the top assembly (“{name}”). Keep that name if you import it into Onshape.
+review.reset = Reset
+review.reset_tip = Use the assembly’s name: {name}
+review.footer = {zips}, {size} to pack
+review.zip_count.one = {n} zip
+review.zip_count.other = {n} zips

@@ -220,3 +220,20 @@ search.add_tip = Fügen Sie einen oder mehrere Ordner hinzu, in denen Teile lieg
 search.remove = In diesem Ordner nicht mehr suchen
 search.assembly_folder = Ordner mit Ihren Baugruppen
 search.dialog = Ordner, in dem nach Teilen gesucht wird
+
+# step 4: where to save and zip names
+check.continue = Weiter
+review.title = Packen
+review.subtitle = Wählen Sie, wo gespeichert wird und wie jede ZIP-Datei heißt. Es wurde noch nichts geschrieben.
+review.save_to = Speichern in
+review.run_folder = Jeder Lauf bekommt hier einen eigenen Ordner mit Datum und Uhrzeit, mit den ZIP-Dateien und einem Bericht.
+review.zips = ZIP-Dateien
+review.col_name = Name der ZIP-Datei
+review.name_tip = Der Name der ZIP-Datei. Zu Beginn der Dateiname der Baugruppe.
+review.duplicate = Eine andere ZIP-Datei heißt auch „{name}“, daher bekommt eine von ihnen eine Nummer.
+review.onshape_name = Onshape erwartet, dass die ZIP-Datei wie die oberste Baugruppe heißt („{name}“). Behalten Sie diesen Namen für den Import in Onshape.
+review.reset = Zurücksetzen
+review.reset_tip = Den Namen der Baugruppe verwenden: {name}
+review.footer = {zips}, {size} zu packen
+review.zip_count.one = {n} ZIP-Datei
+review.zip_count.other = {n} ZIP-Dateien

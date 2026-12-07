@@ -1,6 +1,6 @@
 [package]
 name = "sw-pack"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "Pack SolidWorks assemblies with every part they use into zips, for Onshape import or Pack and Go"
 license = "MIT"

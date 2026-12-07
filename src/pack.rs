@@ -53,6 +53,8 @@ pub struct Report {
     pub drawings: Vec<PathBuf>,
     /// Sum of the sizes of the included files and drawings.
     pub bytes: u64,
+    /// Name for the zip, without .zip. Empty: the assembly's file name.
+    pub zip_stem: String,
 }
 
 impl Report {
@@ -260,6 +262,17 @@ fn add_drawings(index: &FileIndex, reports: &mut [Report], ev: &mut dyn FnMut(Ev
     ev(Event::Log(format!("Added {n} drawings.")));
 }
 
+/// A zip name typed by the user, made safe as a file name on every system:
+/// no folder separators or reserved characters, no trailing dots or spaces,
+/// and no ".zip" at the end (it is added when writing).
+pub fn clean_zip_stem(s: &str) -> String {
+    let s = s.trim();
+    let n = s.len();
+    let s = if n >= 4 && s.is_char_boundary(n - 4) && s[n - 4..].eq_ignore_ascii_case(".zip") { &s[..n - 4] } else { s };
+    let s: String = s.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    s.trim_end_matches(['.', ' ']).trim().to_string()
+}
+
 /// Writes one zip per report into a new folder `<dest>/<date time>/`
 /// (default `dest`: `export` in the first search folder) and `export_report.txt` beside them.
 /// `only_complete`: skip reports with problems (they stay in the report).
@@ -291,7 +304,12 @@ pub fn write(
             break;
         }
         let rep = &mut res.reports[i];
-        let stem = rep.top.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        let default_stem = rep.top.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        let custom = clean_zip_stem(&rep.zip_stem);
+        let stem = if custom.is_empty() { default_stem.clone() } else { custom };
+        if format == Format::Onshape && norm(&stem) != norm(&default_stem) {
+            rep.warnings.push(format!("The zip was renamed to \"{stem}.zip\". Onshape expects the zip to have the same name as the top assembly (\"{default_stem}.zip\")."));
+        }
         let mut zip_name = format!("{stem}.zip");
         let mut k = 2;
         while !used_names.insert(norm(&zip_name)) {
@@ -560,5 +578,19 @@ impl Nfc for str {
     fn nfc_string(&self) -> String {
         use unicode_normalization::UnicodeNormalization;
         self.nfc().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zip_names() {
+        assert_eq!(clean_zip_stem("  Pump station.ZIP "), "Pump station");
+        assert_eq!(clean_zip_stem("a/b\\c:d*?"), "a_b_c_d__");
+        assert_eq!(clean_zip_stem("name. "), "name");
+        assert_eq!(clean_zip_stem("Gärdsgård åäö"), "Gärdsgård åäö");
+        assert_eq!(clean_zip_stem(""), "");
     }
 }

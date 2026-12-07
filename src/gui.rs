@@ -251,6 +251,8 @@ enum Stage {
     Select,
     Checking,
     Check,
+    /// Step 4 before writing: where to save and what to call each zip.
+    Review,
     Packing,
     Done,
 }
@@ -908,6 +910,7 @@ impl eframe::App for App {
                 Stage::Select => self.select(ui),
                 Stage::Checking => self.checking(ui),
                 Stage::Check => self.check(ui),
+                Stage::Review => self.review(ui),
                 Stage::Packing => self.packing(ui),
                 Stage::Done => self.done(ui),
             });
@@ -1082,13 +1085,11 @@ impl App {
     }
 
     fn steps(&mut self, root: &mut egui::Ui) {
-        let missing = self.result.as_ref().map(|r| r.reports.len() - r.ok_count()).unwrap_or(0);
         let active = match self.stage {
             Stage::Welcome | Stage::Select => 1,
             Stage::Checking => 2,
-            Stage::Check if missing > 0 => 3,
-            Stage::Check => 4,
-            Stage::Packing => 4,
+            Stage::Check => 3,
+            Stage::Review | Stage::Packing => 4,
             Stage::Done => 6,
         };
         let busy = matches!(self.stage, Stage::Checking | Stage::Packing);
@@ -1144,7 +1145,7 @@ impl App {
             // From step 1 the selection may have changed, so check again.
             Some(2) | Some(3) if self.result.is_some() && self.stage != Stage::Select => self.stage = Stage::Check,
             Some(2) | Some(3) => self.start_check(),
-            Some(4) => self.stage = Stage::Check,
+            Some(4) => self.stage = Stage::Review,
             Some(5) => self.stage = Stage::Done,
             _ => {}
         }
@@ -1164,6 +1165,7 @@ impl App {
                             ui.label(rt(t("checking.footer"), sans(14.0), pal().TEXT2));
                         }
                         Stage::Check => self.footer_check(ui),
+                        Stage::Review => self.footer_review(ui),
                         Stage::Packing => self.footer_packing(ui),
                         Stage::Done => self.footer_done(ui),
                     }
@@ -1877,37 +1879,157 @@ impl App {
     }
 
     fn footer_check(&mut self, ui: &mut egui::Ui) {
-        let root = self.project.clone().unwrap_or_default();
         checkbox(ui, &mut self.only_complete, &t("check.only_complete"));
-        ui.add_space(24.0);
-        let dest = self.dest.clone().unwrap_or_else(|| self.default_dest());
-        ui.label(rt(t("check.save_to"), sans(14.0), pal().TEXT2));
-        ui.add_space(8.0);
-        let w = (ui.available_width() - 560.0).max(120.0);
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 20.0), Sense::hover());
-        paint_text(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, &dest.display().to_string(), sans(14.0), pal().TEXT, w);
-        ui.add_space(8.0);
-        let r = ui.add(egui::Label::new(rt(t("check.change"), sans(14.0), pal().LINK)).sense(Sense::click()));
-        if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            let start = if dest.is_dir() { dest.clone() } else { root.clone() };
-            self.open_folder_dialog(&ui.ctx().clone(), PickFor::Dest, t("check.dest_dialog"), Some(start), false);
-        }
-        if self.dest.is_some() {
-            ui.add_space(8.0);
-            let r = ui.add(egui::Label::new(rt(t("check.default"), sans(14.0), pal().LINK)).sense(Sense::click()));
-            if r.on_hover_text(t("check.default_tip")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                save_setting("destination.txt", "");
-                self.dest = None;
-            }
-        }
         let n = self.to_pack().len();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let label_t = if n == 0 { t("check.pack_none") } else { tn("check.pack", n, &[]) };
+            let label_t = if n == 0 { t("check.pack_none") } else { t("check.continue") };
             if button(ui, &label_t, Kind::Primary, 220.0, 64.0, n > 0).clicked() {
-                self.start_pack();
+                self.stage = Stage::Review;
             }
             if button(ui, &t("common.back"), Kind::Secondary, 160.0, 64.0, true).clicked() {
                 self.stage = Stage::Select;
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ 4 pack: where and what name
+
+    fn review(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.label(rt(t("review.title"), light(28.0), pal().TEXT));
+        ui.add_space(4.0);
+        ui.label(rt(t("review.subtitle"), sans(14.0), pal().TEXT2));
+        ui.add_space(24.0);
+
+        // where
+        label(ui, &t("review.save_to"));
+        ui.add_space(8.0);
+        let dest = self.dest.clone().unwrap_or_else(|| self.default_dest());
+        let mut choose = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let w = ui.available_width() - 160.0;
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::click());
+            ui.painter().rect_filled(rect, CornerRadius::ZERO, if resp.hovered() { pal().LAYER_HOVER } else { pal().LAYER });
+            ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER_STRONG));
+            paint_text(ui.painter(), Pos2::new(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, &dest.display().to_string(), sans(14.0), pal().TEXT, w - 32.0);
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                choose = true;
+            }
+            ui.add_space(16.0);
+            if button(ui, &t("select.choose_folder"), Kind::Tertiary, 144.0, 40.0, true).clicked() {
+                choose = true;
+            }
+        });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(rt(t("review.run_folder"), sans(12.0), pal().TEXT2));
+            if self.dest.is_some() {
+                ui.add_space(8.0);
+                let r = ui.add(egui::Label::new(rt(t("check.default"), sans(12.0), pal().LINK)).sense(Sense::click()));
+                if r.on_hover_text(t("check.default_tip")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    save_setting("destination.txt", "");
+                    self.dest = None;
+                }
+            }
+        });
+        if choose {
+            let start = if dest.is_dir() { Some(dest.clone()) } else { self.project.clone() };
+            self.open_folder_dialog(&ui.ctx().clone(), PickFor::Dest, t("check.dest_dialog"), start, false);
+        }
+        ui.add_space(24.0);
+
+        // what
+        label(ui, &t("review.zips"));
+        ui.add_space(8.0);
+        let onshape = self.format == pack::Format::Onshape;
+        let only_complete = self.only_complete;
+        let Some(res) = self.result.as_mut() else { return };
+        let idx: Vec<usize> = (0..res.reports.len()).filter(|&i| !only_complete || res.reports[i].is_clean()).collect();
+        // names in use, to warn about two zips with the same name
+        let mut count: HashMap<String, usize> = HashMap::new();
+        for &i in &idx {
+            let r = &res.reports[i];
+            let custom = pack::clean_zip_stem(&r.zip_stem);
+            let stem = if custom.is_empty() { r.top.file_stem().unwrap_or_default().to_string_lossy().to_string() } else { custom };
+            *count.entry(stem.to_lowercase()).or_default() += 1;
+        }
+        let w = ui.available_width();
+        let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
+        let p = ui.painter();
+        p.rect_filled(hr, CornerRadius::ZERO, pal().BORDER);
+        p.text(Pos2::new(hr.left() + 16.0, hr.center().y), Align2::LEFT_CENTER, t("col.assembly"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(hr.left() + w * 0.4, hr.center().y), Align2::LEFT_CENTER, t("review.col_name"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(hr.right() - 180.0, hr.center().y), Align2::LEFT_CENTER, t("col.files"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(hr.right() - 100.0, hr.center().y), Align2::LEFT_CENTER, t("col.size"), semi(14.0), pal().TEXT);
+        egui::ScrollArea::vertical().id_salt("review").auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for &i in &idx {
+                let r = &mut res.reports[i];
+                let default_stem = r.top.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                let custom = pack::clean_zip_stem(&r.zip_stem);
+                let stem = if custom.is_empty() { default_stem.clone() } else { custom };
+                let renamed = stem.to_lowercase() != default_stem.to_lowercase();
+                let dup = count.get(&stem.to_lowercase()).copied().unwrap_or(0) > 1;
+                let note = if dup {
+                    Some((tf("review.duplicate", &[("name", &stem)]), pal().RED))
+                } else if renamed && onshape {
+                    Some((tf("review.onshape_name", &[("name", &default_stem)]), Color32::from_rgb(0xb2, 0x86, 0x00)))
+                } else {
+                    None
+                };
+                egui::Frame::new().fill(pal().LAYER).inner_margin(Margin { left: 16, right: 16, top: 10, bottom: 10 }).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        let col = ui.available_width();
+                        ui.allocate_ui_with_layout(Vec2::new(col * 0.4 - 16.0, 36.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.set_width(col * 0.4 - 16.0);
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.label(rt(&default_stem, sans(14.0), pal().TEXT));
+                            ui.label(rt(r.top.parent().map(|d| pack::rel_to(&self.roots, d)).unwrap_or_default(), sans(12.0), pal().TEXT2));
+                        });
+                        if r.zip_stem.is_empty() {
+                            r.zip_stem = default_stem.clone();
+                        }
+                        let edit_w = (col * 0.6 - 260.0).max(160.0);
+                        ui.add(egui::TextEdit::singleline(&mut r.zip_stem).desired_width(edit_w).font(sans(14.0)).margin(Margin::symmetric(8, 6)))
+                            .on_hover_text(t("review.name_tip"));
+                        ui.label(rt(".zip", sans(14.0), pal().TEXT2));
+                        if renamed {
+                            let rr = ui.add(egui::Label::new(rt(t("review.reset"), sans(12.0), pal().LINK)).sense(Sense::click()));
+                            if rr.on_hover_text(tf("review.reset_tip", &[("name", &default_stem)])).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                r.zip_stem = default_stem.clone();
+                            }
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add_space(0.0);
+                            let (rect, _) = ui.allocate_exact_size(Vec2::new(164.0, 20.0), Sense::hover());
+                            ui.painter().text(Pos2::new(rect.left(), rect.center().y), Align2::LEFT_CENTER, (r.included.len() + r.drawings.len()).to_string(), mono(12.0), pal().TEXT);
+                            ui.painter().text(Pos2::new(rect.left() + 80.0, rect.center().y), Align2::LEFT_CENTER, fmt_bytes(r.bytes), mono(12.0), pal().TEXT);
+                        });
+                    });
+                    if let Some((msg, c)) = note {
+                        ui.add_space(4.0);
+                        ui.label(rt(msg, sans(12.0), c));
+                    }
+                });
+                let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+                ui.painter().rect_filled(line, CornerRadius::ZERO, pal().BORDER);
+            }
+        });
+    }
+
+    fn footer_review(&mut self, ui: &mut egui::Ui) {
+        let n = self.to_pack().len();
+        let bytes: u64 = self.to_pack().iter().map(|r| r.bytes).sum();
+        ui.label(rt(tf("review.footer", &[("zips", &tn("review.zip_count", n, &[])), ("size", &fmt_bytes(bytes))]), sans(14.0), pal().TEXT));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let label_t = if n == 0 { t("check.pack_none") } else { tn("check.pack", n, &[]) };
+            if button(ui, &label_t, Kind::Primary, 220.0, 64.0, n > 0 && !self.dialog_open).clicked() {
+                self.start_pack();
+            }
+            if button(ui, &t("common.back"), Kind::Secondary, 160.0, 64.0, true).clicked() {
+                self.stage = Stage::Check;
             }
         });
     }
