@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/select.png" width="820" alt="The Select step: two search folders, a list of assemblies and a preview of the selected one">
+  <img src="docs/screenshots/select.png" width="820" alt="Step 1, Choose: the folder with the assemblies, a list of assemblies and a preview of the selected one">
 </p>
 
 ---
@@ -35,8 +35,9 @@ and where SolidWorks last saw it.
 
 - **No SolidWorks needed.** SW Pack reads the files directly. Your files are
   only read, never changed.
-- **Several search folders.** Add your project folder and your part library;
-  SW Pack looks in all of them, and nowhere else.
+- **Looks only where you say.** It starts in the folder with your assemblies.
+  If parts are missing, add the folders they are in, such as a part library;
+  SW Pack remembers them and looks nowhere else.
 - **One assembly or a whole folder.** Pick assemblies in a list, or pack every
   assembly in a folder. Sub-assemblies that are already inside another zip can
   be skipped.
@@ -93,26 +94,29 @@ If *Windows protected your PC* appears, click **More info**, then **Run anyway**
 
 ## How to use it
 
-SW Pack walks you through four steps.
+SW Pack walks you through five steps. Click a step at the top to go back to it.
 
-**1. Select.** Add the folders where your assemblies and their parts are. Add
-several if the files are spread out, for example a project folder and a shared
-library. Then pick assemblies in the list, or choose **Whole folder** to pack
-every assembly in a folder. Choose the zip format: **Onshape** or **Pack and Go**.
+**1. Choose.** Choose the folder your assemblies are in. Pick assemblies in the
+list, or choose **Whole folder** to pack every assembly in it. Choose the zip
+format: **Onshape** or **Pack and Go**.
 
-**2. Check.** SW Pack reads each assembly and looks up every file it uses.
-Nothing is written yet. Open a row to see what is in the zip and what is
-missing. A missing part shows the folder SolidWorks saved it in, so you know
-which folder to add.
+**2. Check.** SW Pack reads each assembly and looks up every file it uses, first
+in the folder with your assemblies. Nothing is written yet. Open a row to see
+what is in the zip and what is missing.
+
+**3. Find missing.** If parts are missing, click **Add folder** and add the
+folders they are in, for example a shared part library. SW Pack checks again
+right away, remembers those folders for next time, and shows where SolidWorks
+last saved the missing files so you know what to look for.
 
 <p align="center">
-  <img src="docs/screenshots/check-dark.png" width="820" alt="The Check step in dark mode: one assembly misses a part from a library folder">
+  <img src="docs/screenshots/check-dark.png" width="820" alt="Steps 2 and 3 in dark mode: a part library was added and one assembly still misses a part">
 </p>
 
-**3. Pack.** Choose where to save, then pack. You see each file as it is added
+**4. Pack.** Choose where to save, then pack. You see each file as it is added
 and how long is left. You can stop at any time; finished zips are kept.
 
-**4. Done.** Every run gets its own folder, named with the date and time, with
+**5. Done.** Every run gets its own folder, named with the date and time, with
 one zip per assembly and `export_report.txt`.
 
 <p align="center">
@@ -231,7 +235,7 @@ To try it without your own files, make a set of invented demo files:
 ```sh
 pip install pillow
 python3 tests/demo/make_demo.py /tmp/demo
-# then add /tmp/demo/Projects and "/tmp/demo/Shared library" as search folders
+# then choose /tmp/demo/Projects, check, and add "/tmp/demo/Shared library" in step 3
 ```
 
 Every push builds and tests on all platforms. To publish a release, set the

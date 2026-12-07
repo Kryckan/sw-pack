@@ -290,7 +290,8 @@ enum Msg {
 /// What a folder dialog was opened for.
 #[derive(Clone, Copy)]
 enum PickFor {
-    Roots,
+    Project,
+    Extra,
     Batch,
     Dest,
 }
@@ -342,7 +343,14 @@ struct App {
     stage: Stage,
     show_welcome_again: bool,
 
+    /// Where the assemblies are (step 1).
+    project: Option<PathBuf>,
+    /// Extra folders to look in for parts (step 3), remembered.
+    extra: Vec<PathBuf>,
+    /// Every folder searched for parts: the project folder plus the extra ones.
     roots: Vec<PathBuf>,
+    /// A pack run finished, so the Done step can be opened again.
+    packed: bool,
     format: pack::Format,
     assemblies: Vec<Asm>,
     part_count: usize,
@@ -384,7 +392,10 @@ impl App {
         let mut app = App {
             stage: if load_setting("welcome_done.txt").is_some() { Stage::Select } else { Stage::Welcome },
             show_welcome_again: false,
+            project: None,
+            extra: Vec::new(),
             roots: Vec::new(),
+            packed: false,
             format: if load_setting("format.txt").as_deref() == Some("pack_and_go") { pack::Format::PackAndGo } else { pack::Format::Onshape },
             assemblies: Vec::new(),
             part_count: 0,
@@ -413,11 +424,14 @@ impl App {
             tx,
             rx,
         };
-        let saved = load_setting("search_folders.txt").or_else(|| load_setting("last_folder.txt")).unwrap_or_default();
-        let roots: Vec<PathBuf> = saved.lines().map(PathBuf::from).filter(|r| r.is_dir()).collect();
-        if !roots.is_empty() {
-            app.set_roots(roots);
-        }
+        // 0.2/0.3 kept one list of search folders; its first entry was usually the project.
+        let old: Vec<PathBuf> = load_setting("search_folders.txt").or_else(|| load_setting("last_folder.txt")).unwrap_or_default().lines().map(PathBuf::from).collect();
+        let project = load_setting("project_folder.txt").map(PathBuf::from).or_else(|| old.first().cloned()).filter(|p| p.is_dir());
+        app.extra = match load_setting("extra_folders.txt") {
+            Some(e) => e.lines().map(PathBuf::from).filter(|p| p.is_dir()).collect(),
+            None => old.iter().skip(1).filter(|p| p.is_dir()).cloned().collect(),
+        };
+        app.set_project(project);
         if app.upd_auto && update_due() {
             app.start_update_check(false);
         }
@@ -468,23 +482,26 @@ impl App {
         });
     }
 
-    fn set_roots(&mut self, roots: Vec<PathBuf>) {
-        let roots = resolve::top_folders(&roots);
-        save_setting("search_folders.txt", &roots.iter().map(|r| r.to_string_lossy().to_string()).collect::<Vec<_>>().join("\n"));
-        self.roots = roots.clone();
+    /// Step 1: the folder with the assemblies. Lists every assembly in it.
+    fn set_project(&mut self, project: Option<PathBuf>) {
+        save_setting("project_folder.txt", &project.as_ref().map(|p| p.to_string_lossy().to_string()).unwrap_or_default());
+        self.project = project.clone();
+        self.update_roots();
         self.batch_folder = None;
         self.selected.clear();
         self.focus = None;
         self.result = None;
+        self.packed = false;
         self.assemblies.clear();
         self.part_count = 0;
-        if roots.is_empty() {
+        let Some(project) = project else {
             self.listing = false;
             return;
-        }
+        };
         self.listing = true;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
+            let roots = vec![project];
             let mut parts = 0;
             let mut list = Vec::new();
             for root in &roots {
@@ -521,6 +538,28 @@ impl App {
         });
     }
 
+    /// Step 3: extra folders to look in for parts. Checks again when the
+    /// check page is showing.
+    fn set_extra(&mut self, extra: Vec<PathBuf>) {
+        let mut seen = HashSet::new();
+        self.extra = extra.into_iter().filter(|p| seen.insert(p.clone())).collect();
+        save_setting("extra_folders.txt", &self.extra.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join("\n"));
+        self.update_roots();
+        if self.stage == Stage::Check {
+            self.start_check();
+        }
+    }
+
+    fn update_roots(&mut self) {
+        let all: Vec<PathBuf> = self.project.iter().chain(self.extra.iter()).cloned().collect();
+        self.roots = resolve::top_folders(&all);
+    }
+
+    /// Where zips go by default: the export folder in the project folder.
+    fn default_dest(&self) -> PathBuf {
+        pack::default_dest(&self.project.iter().cloned().collect::<Vec<_>>())
+    }
+
     fn batch_list(&self) -> Vec<PathBuf> {
         match &self.batch_folder {
             Some(f) => self.assemblies.iter().filter(|a| a.path.starts_with(f)).map(|a| a.path.clone()).collect(),
@@ -545,6 +584,7 @@ impl App {
         let top_only = self.mode == Mode::Folder && self.skip_sub;
         self.stage = Stage::Checking;
         self.result = None;
+        self.packed = false;
         self.expanded = None;
         self.show = Show::All;
         self.error = None;
@@ -647,6 +687,7 @@ impl App {
                     self.stage = Stage::Check;
                 }
                 Msg::Packed(res, err) => {
+                    self.packed = true;
                     self.result = Some(res);
                     self.error = err;
                     self.stage = Stage::Done;
@@ -662,14 +703,15 @@ impl App {
                         continue;
                     }
                     match purpose {
-                        PickFor::Roots => {
-                            let mut r = self.roots.clone();
-                            r.extend(picked);
-                            self.set_roots(r);
+                        PickFor::Project => self.set_project(picked.into_iter().next()),
+                        PickFor::Extra => {
+                            let mut e = self.extra.clone();
+                            e.extend(picked);
+                            self.set_extra(e);
                         }
                         PickFor::Batch => {
                             let d = picked[0].clone();
-                            if self.roots.iter().any(|r| d.starts_with(r)) {
+                            if self.project.as_ref().is_some_and(|r| d.starts_with(r)) {
                                 self.batch_folder = Some(d);
                             } else {
                                 self.error = Some(t("folder.outside_root"));
@@ -1040,23 +1082,39 @@ impl App {
     }
 
     fn steps(&mut self, root: &mut egui::Ui) {
+        let missing = self.result.as_ref().map(|r| r.reports.len() - r.ok_count()).unwrap_or(0);
         let active = match self.stage {
             Stage::Welcome | Stage::Select => 1,
-            Stage::Checking | Stage::Check => 2,
-            Stage::Packing => 3,
-            Stage::Done => 5,
+            Stage::Checking => 2,
+            Stage::Check if missing > 0 => 3,
+            Stage::Check => 4,
+            Stage::Packing => 4,
+            Stage::Done => 6,
         };
+        let busy = matches!(self.stage, Stage::Checking | Stage::Packing);
+        let has_check = self.result.is_some() && !busy;
+        let can_check = !busy && (has_check || (!self.selection().is_empty() && !self.listing));
+        // Which steps can be opened by clicking them.
+        let reachable = [!busy, can_check, can_check, has_check, self.packed && !busy];
+        let mut go: Option<usize> = None;
         egui::Panel::top("steps")
             .exact_size(72.0)
             .frame(egui::Frame::new().fill(pal().LAYER).inner_margin(Margin { left: PAD_X, right: PAD_X, top: 14, bottom: 10 }))
             .show(root, |ui| {
-                let names: Vec<(String, String)> = ["select", "check", "pack", "done"].iter().map(|k| (t(&format!("steps.{k}")), t(&format!("steps.{k}.sub")))).collect();
-                let w = (ui.available_width() - 3.0 * 16.0) / 4.0;
+                let names: Vec<(String, String)> = ["select", "check", "find", "pack", "done"].iter().map(|k| (t(&format!("steps.{k}")), t(&format!("steps.{k}.sub")))).collect();
+                let n = names.len() as f32;
+                let w = (ui.available_width() - (n - 1.0) * 16.0) / n;
                 let top = ui.max_rect().top();
-                let p = ui.painter().clone();
-                for (i, (n, d)) in names.iter().enumerate() {
+                for (i, (name, d)) in names.iter().enumerate() {
                     let i = i + 1;
                     let x = ui.max_rect().left() + (i - 1) as f32 * (w + 16.0);
+                    let area = Rect::from_min_size(Pos2::new(x, top), Vec2::new(w, 48.0));
+                    let clickable = reachable[i - 1] && i != active;
+                    let resp = ui.interact(area, ui.make_persistent_id(("step", i)), if clickable { Sense::click() } else { Sense::hover() });
+                    let p = ui.painter();
+                    if clickable && resp.hovered() {
+                        p.rect_filled(area, CornerRadius::ZERO, pal().LAYER_HOVER);
+                    }
                     let (line, tc, font) = if i < active {
                         (pal().BLUE, pal().TEXT, sans(14.0))
                     } else if i == active {
@@ -1067,18 +1125,29 @@ impl App {
                     p.line_segment([Pos2::new(x, top), Pos2::new(x + w, top)], Stroke::new(2.0, line));
                     let c = Pos2::new(x + 8.0, top + 18.0);
                     if i < active {
-                        icon_check(&p, c, 7.0, pal().BLUE);
+                        icon_check(p, c, 7.0, pal().BLUE);
                     } else if i == active {
                         p.circle_stroke(c, 7.0, Stroke::new(1.5, pal().BLUE));
                         p.circle_filled(c, 3.5, pal().BLUE);
                     } else {
                         p.circle_stroke(c, 7.0, Stroke::new(1.0, pal().TEXT2));
                     }
-                    p.text(Pos2::new(x + 24.0, top + 10.0), Align2::LEFT_TOP, format!("{i}. {n}"), font, tc);
+                    p.text(Pos2::new(x + 24.0, top + 10.0), Align2::LEFT_TOP, format!("{i}. {name}"), font, if clickable && resp.hovered() { pal().LINK } else { tc });
                     p.text(Pos2::new(x + 24.0, top + 30.0), Align2::LEFT_TOP, d, sans(12.0), pal().TEXT2);
+                    if clickable && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        go = Some(i);
+                    }
                 }
             });
-        let _ = root;
+        match go {
+            Some(1) => self.stage = Stage::Select,
+            // From step 1 the selection may have changed, so check again.
+            Some(2) | Some(3) if self.result.is_some() && self.stage != Stage::Select => self.stage = Stage::Check,
+            Some(2) | Some(3) => self.start_check(),
+            Some(4) => self.stage = Stage::Check,
+            Some(5) => self.stage = Stage::Done,
+            _ => {}
+        }
     }
 
     fn footer(&mut self, root: &mut egui::Ui) {
@@ -1160,14 +1229,14 @@ impl App {
         ui.label(rt(if self.format == pack::Format::PackAndGo { t("select.subtitle_pg") } else { t("select.subtitle") }, sans(14.0), pal().TEXT2));
         ui.add_space(24.0);
 
-        // Search folders
+        // The folder with the assemblies
         ui.horizontal(|ui| {
             label(ui, &t("select.root_label"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let info = if self.listing {
                     t("select.looking")
-                } else if !self.roots.is_empty() {
-                    tf("select.counts", &[("parts", &self.part_count), ("assemblies", &self.assemblies.len())])
+                } else if self.project.is_some() {
+                    tn("select.count", self.assemblies.len(), &[])
                 } else {
                     String::new()
                 };
@@ -1176,59 +1245,36 @@ impl App {
             });
         });
         ui.add_space(8.0);
-        let mut remove: Option<usize> = None;
-        let mut add = false;
-        for i in 0..self.roots.len().max(1) {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                let w = ui.available_width() - 160.0;
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
-                ui.painter().rect_filled(rect, CornerRadius::ZERO, pal().LAYER);
-                ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER_STRONG));
-                let tp = Pos2::new(rect.left() + 16.0, rect.center().y);
-                match self.roots.get(i) {
-                    Some(r) => {
-                        paint_text(ui.painter(), tp, Align2::LEFT_CENTER, &r.display().to_string(), sans(14.0), pal().TEXT, w - 72.0);
-                        let xr = Rect::from_center_size(Pos2::new(rect.right() - 20.0, rect.center().y), Vec2::splat(32.0));
-                        let resp = ui.interact(xr, ui.make_persistent_id(("remove-folder", i)), Sense::click());
-                        let p = ui.painter();
-                        if resp.hovered() {
-                            p.rect_filled(xr, CornerRadius::ZERO, pal().LAYER_HOVER);
-                        }
-                        let s = Stroke::new(1.3, pal().TEXT2);
-                        let c = xr.center();
-                        p.line_segment([c + Vec2::new(-4.5, -4.5), c + Vec2::new(4.5, 4.5)], s);
-                        p.line_segment([c + Vec2::new(-4.5, 4.5), c + Vec2::new(4.5, -4.5)], s);
-                        if resp.on_hover_text(t("select.remove")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                            remove = Some(i);
-                        }
-                    }
-                    None => paint_text(ui.painter(), tp, Align2::LEFT_CENTER, &t("select.no_folder"), sans(14.0), pal().TEXT_OFF, w - 32.0),
-                }
-                if i == 0 {
-                    ui.add_space(16.0);
-                    let kind = if self.roots.is_empty() { Kind::Primary } else { Kind::Tertiary };
-                    if button(ui, &t("select.add_folder"), kind, 144.0, 40.0, true).clicked() {
-                        add = true;
-                    }
-                }
-            });
-            ui.add_space(1.0);
+        let mut choose = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let w = ui.available_width() - 160.0;
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::click());
+            ui.painter().rect_filled(rect, CornerRadius::ZERO, if resp.hovered() { pal().LAYER_HOVER } else { pal().LAYER });
+            ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER_STRONG));
+            let tp = Pos2::new(rect.left() + 16.0, rect.center().y);
+            match &self.project {
+                Some(r) => paint_text(ui.painter(), tp, Align2::LEFT_CENTER, &r.display().to_string(), sans(14.0), pal().TEXT, w - 32.0),
+                None => paint_text(ui.painter(), tp, Align2::LEFT_CENTER, &t("select.no_folder"), sans(14.0), pal().TEXT_OFF, w - 32.0),
+            }
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                choose = true;
+            }
+            ui.add_space(16.0);
+            let kind = if self.project.is_none() { Kind::Primary } else { Kind::Tertiary };
+            if button(ui, &t("select.choose_folder"), kind, 144.0, 40.0, true).clicked() {
+                choose = true;
+            }
+        });
+        if choose {
+            let start = self.project.clone();
+            self.open_folder_dialog(&ui.ctx().clone(), PickFor::Project, t("select.root_dialog"), start, false);
         }
-        if let Some(i) = remove {
-            let mut r = self.roots.clone();
-            r.remove(i);
-            self.set_roots(r);
-        }
-        if add {
-            self.open_folder_dialog(&ui.ctx().clone(), PickFor::Roots, t("select.root_dialog"), None, true);
-        }
-        ui.add_space(23.0);
-        if self.roots.is_empty() {
+        ui.add_space(24.0);
+        let Some(root) = self.project.clone() else {
             ui.label(rt(t("select.start_hint"), sans(14.0), pal().TEXT2));
             return;
-        }
-        let root = self.roots[0].clone();
+        };
 
         // Tabs
         ui.horizontal(|ui| {
@@ -1406,7 +1452,7 @@ impl App {
                 let f = self.batch_folder.clone().unwrap_or_else(|| root.to_path_buf());
                 let shown = match &self.batch_folder {
                     None => t("folder.whole"),
-                    Some(b) => pack::rel_to(&self.roots, b),
+                    Some(b) => pack::rel_to(&[root.to_path_buf()], b),
                 };
                 let w = ui.available_width() - 160.0;
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
@@ -1483,7 +1529,7 @@ impl App {
 
     fn footer_select(&mut self, ui: &mut egui::Ui) {
         let n = self.selection().len();
-        let msg = match (!self.roots.is_empty(), n) {
+        let msg = match (self.project.is_some(), n) {
             (false, _) => t("select.footer.no_root"),
             (true, 0) => t("select.footer.none"),
             (true, n) => tn("select.footer.n", n, &[]),
@@ -1554,6 +1600,11 @@ impl App {
         };
         ui.label(rt(sub, sans(14.0), pal().TEXT2));
         ui.add_space(24.0);
+
+        let hint = top_missing_folder(res);
+        self.search_panel(ui, bad, hint);
+        ui.add_space(24.0);
+        let Some(res) = &self.result else { return };
 
         let w = (ui.available_width() - 3.0) / 4.0;
         ui.horizontal(|ui| {
@@ -1651,6 +1702,73 @@ impl App {
         }
         for w in wanted {
             self.want_preview(&w);
+        }
+    }
+
+    /// Step 3: the folders searched for parts, with a way to add more when
+    /// something is missing. Adding or removing a folder checks again.
+    fn search_panel(&mut self, ui: &mut egui::Ui, missing: usize, hint: Option<String>) {
+        let accent = if missing > 0 { pal().RED } else { pal().GREEN };
+        let mut remove: Option<usize> = None;
+        let mut add = false;
+        let r = egui::Frame::new().fill(pal().LAYER).inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 12 }).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.horizontal(|ui| {
+                ui.label(rt(t("search.title"), semi(14.0), pal().TEXT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let kind = if missing > 0 { Kind::Primary } else { Kind::Tertiary };
+                    if button(ui, &t("search.add"), kind, 0.0, 32.0, true).on_hover_text(t("search.add_tip")).clicked() {
+                        add = true;
+                    }
+                });
+            });
+            let msg = if missing > 0 { tn("search.missing", missing, &[]) } else { t("search.all_found") };
+            ui.add(egui::Label::new(rt(msg, sans(14.0), pal().TEXT)).wrap());
+            if let (true, Some(h)) = (missing > 0, hint) {
+                ui.add(egui::Label::new(rt(tf("search.hint", &[("path", &h)]), sans(12.0), pal().TEXT2)).wrap());
+            }
+            ui.add_space(4.0);
+            let rows: Vec<(PathBuf, bool)> = self.project.iter().map(|p| (p.clone(), false)).chain(self.extra.iter().map(|p| (p.clone(), true))).collect();
+            for (i, (path, removable)) in rows.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let w = ui.available_width();
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 32.0), Sense::hover());
+                    let p = ui.painter();
+                    p.rect_filled(rect, CornerRadius::ZERO, pal().BG);
+                    let tag_w = if *removable { 40.0 } else { 160.0 };
+                    paint_text(p, Pos2::new(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, &path.display().to_string(), sans(13.0), pal().TEXT, w - tag_w - 24.0);
+                    if *removable {
+                        let xr = Rect::from_center_size(Pos2::new(rect.right() - 16.0, rect.center().y), Vec2::splat(28.0));
+                        let resp = ui.interact(xr, ui.make_persistent_id(("remove-extra", i)), Sense::click());
+                        let p = ui.painter();
+                        if resp.hovered() {
+                            p.rect_filled(xr, CornerRadius::ZERO, pal().LAYER_HOVER);
+                        }
+                        let st = Stroke::new(1.3, pal().TEXT2);
+                        let c = xr.center();
+                        p.line_segment([c + Vec2::new(-4.0, -4.0), c + Vec2::new(4.0, 4.0)], st);
+                        p.line_segment([c + Vec2::new(-4.0, 4.0), c + Vec2::new(4.0, -4.0)], st);
+                        if resp.on_hover_text(t("search.remove")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            remove = Some(i - 1);
+                        }
+                    } else {
+                        p.text(Pos2::new(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, t("search.assembly_folder"), sans(12.0), pal().TEXT2);
+                    }
+                });
+            }
+        });
+        let rect = r.response.rect;
+        ui.painter().line_segment([rect.left_top() + Vec2::new(1.5, 0.0), rect.left_bottom() + Vec2::new(1.5, 0.0)], Stroke::new(3.0, accent));
+        if let Some(i) = remove {
+            let mut e = self.extra.clone();
+            e.remove(i);
+            self.set_extra(e);
+        }
+        if add {
+            let start = self.extra.last().cloned().or_else(|| self.project.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)));
+            self.open_folder_dialog(&ui.ctx().clone(), PickFor::Extra, t("search.dialog"), start, true);
         }
     }
 
@@ -1759,10 +1877,10 @@ impl App {
     }
 
     fn footer_check(&mut self, ui: &mut egui::Ui) {
-        let root = self.roots.first().cloned().unwrap_or_default();
+        let root = self.project.clone().unwrap_or_default();
         checkbox(ui, &mut self.only_complete, &t("check.only_complete"));
         ui.add_space(24.0);
-        let dest = self.dest.clone().unwrap_or_else(|| pack::default_dest(&self.roots));
+        let dest = self.dest.clone().unwrap_or_else(|| self.default_dest());
         ui.label(rt(t("check.save_to"), sans(14.0), pal().TEXT2));
         ui.add_space(8.0);
         let w = (ui.available_width() - 560.0).max(120.0);
@@ -1801,7 +1919,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.label(rt(t("pack.title"), light(28.0), pal().TEXT));
         ui.add_space(4.0);
-        let dest = self.dest.clone().unwrap_or_else(|| pack::default_dest(&self.roots));
+        let dest = self.dest.clone().unwrap_or_else(|| self.default_dest());
         ui.label(rt(tf("pack.subtitle", &[("path", &dest.display())]), sans(14.0), pal().TEXT2));
         ui.add_space(24.0);
 

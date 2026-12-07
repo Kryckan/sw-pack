@@ -6,18 +6,24 @@ All notable changes to SW Pack. The format follows
 
 ## [Unreleased]
 
-## [0.3.1] - 2026-12-07
+## [0.4.0] - 2026-12-07
+
+### Changed
+
+- Five steps that follow how you work: **1 Choose** the assemblies, **2 Check**
+  what they need, **3 Find missing** by adding folders to look in, **4 Pack**,
+  **5 Done**. Step 1 asks only for the folder with your assemblies; the folders
+  to look in for parts are added in step 3, when something is missing, and SW
+  Pack checks again right away. Those folders are remembered.
+- Click a step at the top to go back to it.
+- The build uses GitHub Actions versions that run on Node.js 24.
+- README: how to open the app the first time on macOS 15 and later.
 
 ### Fixed
 
 - macOS: the app could quit while a folder dialog was open (for example when
   scrolling or swiping on the trackpad in it). Folder dialogs now open without
   blocking the window.
-
-### Changed
-
-- The build uses GitHub Actions versions that run on Node.js 24.
-- README: how to open the app the first time on macOS 15 and later.
 
 ## [0.3.0] - 2026-12-07
 
@@ -71,8 +77,8 @@ All notable changes to SW Pack. The format follows
 - Choosable destination folder.
 - Command line with `--root`, `--asm`, `--folder`, `--top-only`, `--out` and `--check`.
 
-[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.3.1...HEAD
-[0.3.1]: https://github.com/Kryckan/sw-pack/compare/v0.3.0...v0.3.1
+[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Kryckan/sw-pack/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Kryckan/sw-pack/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Kryckan/sw-pack/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Kryckan/sw-pack/commits/v0.2.0
