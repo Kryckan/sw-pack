@@ -253,6 +253,12 @@ either push a tag such as `v0.3.0`, or open **Actions → build → Run workflow
 and tick **Publish a release**. The changelog section becomes the release notes
 and every download is attached.
 
+## Contributing
+
+Bug reports are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: open an
+issue before any pull request, and no automated or bulk issues and pull requests.
+AI agents: see [AGENTS.md](AGENTS.md). Security problems: [SECURITY.md](SECURITY.md).
+
 ## Licence
 
 SW Pack is free and open source under the [MIT licence](LICENSE). You may use,

@@ -1,0 +1,26 @@
+name: Idea
+description: Suggest a change. Ideas may be closed if they do not fit SW Pack.
+labels: [idea]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: The task, not only the feature you want.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+    validations:
+      required: true
+  - type: checkboxes
+    id: human
+    attributes:
+      label: Check
+      options:
+        - label: I searched the open and closed issues and this is not suggested yet.
+          required: true
+        - label: I am a human and wrote or reviewed this myself.
+          required: true

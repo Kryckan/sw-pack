@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in SW Pack does not work as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Please read [CONTRIBUTING.md](https://github.com/Kryckan/sw-pack/blob/main/CONTRIBUTING.md) first.
+        Do not attach SolidWorks files, company names or real paths. Issues opened by bots or AI agents without a human who checked them are closed.
+  - type: input
+    id: version
+    attributes:
+      label: SW Pack version
+      description: Shown in the app's header, for example v0.6.0.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [macOS Apple silicon, macOS Intel, Windows x64, Windows ARM64, Linux .deb, Linux AppImage, Command line]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did
+      description: The steps, one per line.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what happened instead
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: If packing went wrong, the relevant part of export_report.txt, with private names replaced.
+      render: text
+  - type: checkboxes
+    id: human
+    attributes:
+      label: Check
+      options:
+        - label: I searched the open and closed issues and this is not reported yet.
+          required: true
+        - label: I am a human and I saw this problem myself.
+          required: true

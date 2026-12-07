@@ -6,6 +6,11 @@ All notable changes to SW Pack. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- CONTRIBUTING.md, AGENTS.md and SECURITY.md, with issue forms and a pull
+  request template: issues first, no automated or bulk issues and pull requests.
+
 ### Changed
 
 - Download files carry the version in their name, for example
