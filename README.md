@@ -44,8 +44,9 @@ and where SolidWorks last saw it.
   assembly in a folder. Sub-assemblies that are already inside another zip can
   be skipped.
 - **Two zip formats.**
-  - **Flat:** every file at the top, named after the top assembly. This is the
-    zip Onshape imports.
+  - **Flat:** every file at the top, named after the top assembly. Good for
+    importing into Onshape or other CAD programs that take a whole assembly as
+    one zip.
   - **Pack and Go:** folders kept, and the drawings of the assembly and its
     parts added.
 - **A report for every run.** `export_report.txt` lists what worked, what did
@@ -101,7 +102,7 @@ SW Pack walks you through five steps. Click a step at the top to go back to it.
 
 **1. Choose.** Choose the folder your assemblies are in. Pick assemblies in the
 list, or choose **Whole folder** to pack every assembly in it. Choose the zip
-format: **Flat** (also for Onshape) or **Pack and Go**.
+format: **Flat** (for Onshape and similar) or **Pack and Go**.
 
 **2. Check.** SW Pack reads each assembly and looks up every file it uses, first
 in the folder with your assemblies. Nothing is written yet. Open a row to see

@@ -57,7 +57,7 @@ select.footer.n.other = {n} Baugruppen ausgewählt
 select.check_button = Referenzen prüfen
 
 format.onshape = Flach
-format.onshape_tip = Eine ZIP-Datei pro Baugruppe mit allen Dateien oben, benannt nach der Baugruppe. Diese ZIP-Datei importiert Onshape.
+format.onshape_tip = Eine ZIP-Datei pro Baugruppe mit allen Dateien oben, benannt nach der Baugruppe. Gut für den Import in Onshape oder andere CAD-Programme, die eine ganze Baugruppe als eine ZIP-Datei übernehmen.
 format.pack_and_go = Pack and Go
 format.pack_and_go_tip = Behält die Ordner bei und fügt die Zeichnungen der Baugruppe und ihrer Teile hinzu, zum Öffnen in SolidWorks auf einem anderen Computer.
 

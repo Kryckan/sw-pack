@@ -6,6 +6,11 @@ All notable changes to SW Pack. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The Flat format tip says it suits Onshape and other CAD programs that import
+  a whole assembly as one zip.
+
 ## [0.5.0] - 2026-12-07
 
 ### Added

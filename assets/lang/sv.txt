@@ -57,7 +57,7 @@ select.footer.n.other = {n} sammanställningar valda
 select.check_button = Kontrollera referenser
 
 format.onshape = Platt
-format.onshape_tip = En zip-fil per sammanställning med alla filer överst, namngiven efter sammanställningen. Det är den zip-fil Onshape importerar.
+format.onshape_tip = En zip-fil per sammanställning med alla filer överst, namngiven efter sammanställningen. Bra för import till Onshape eller andra CAD-program som tar en hel sammanställning som en zip-fil.
 format.pack_and_go = Pack and Go
 format.pack_and_go_tip = Behåller mapparna och lägger till ritningarna för sammanställningen och dess detaljer, för att öppna i SolidWorks på en annan dator.
 

@@ -63,7 +63,7 @@ select.footer.n.other = {n} assemblies selected
 select.check_button = Check references
 
 format.onshape = Flat
-format.onshape_tip = One zip per assembly with every file at the top, named after the assembly. This is the zip Onshape imports.
+format.onshape_tip = One zip per assembly with every file at the top, named after the assembly. Good for importing into Onshape or other CAD programs that take a whole assembly as one zip.
 format.pack_and_go = Pack and Go
 format.pack_and_go_tip = Keeps the folders and adds the drawings of the assembly and its parts, for opening in SolidWorks on another computer.
 
