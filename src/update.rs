@@ -63,26 +63,34 @@ fn parse(body: &str) -> Result<Release, String> {
         return Err(format!("unexpected tag {tag}"));
     }
     let page = v["html_url"].as_str().map(str::to_string).unwrap_or_else(|| format!("https://github.com/{REPO}/releases/tag/{tag}"));
-    let want = asset_name();
     let download = v["assets"]
         .as_array()
-        .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(want)))
+        .and_then(|a| a.iter().find(|x| x["name"].as_str().is_some_and(fits_this_computer)))
         .and_then(|x| x["browser_download_url"].as_str())
         .map(str::to_string);
     let notes = v["body"].as_str().unwrap_or_default().replace("\r\n", "\n");
     Ok(Release { version, page, download, notes })
 }
 
-/// The release file that fits this computer, as named by the release workflow.
-pub fn asset_name() -> &'static str {
+/// True for a release file made for this computer. Files are named
+/// `SW-Pack-<version>-<system>` (from 0.6.0) or `SW-Pack-<system>` (before).
+fn fits_this_computer(name: &str) -> bool {
+    let system = asset_system();
+    name.strip_prefix("SW-Pack-")
+        .and_then(|rest| rest.strip_suffix(system))
+        .is_some_and(|ver| ver.is_empty() || (ver.ends_with('-') && parse_version(&ver[..ver.len() - 1]).is_some()))
+}
+
+/// The system part of the release file name for this computer.
+pub fn asset_system() -> &'static str {
     if cfg!(target_os = "macos") {
-        if cfg!(target_arch = "aarch64") { "SW-Pack-macOS-AppleSilicon.zip" } else { "SW-Pack-macOS-Intel.zip" }
+        if cfg!(target_arch = "aarch64") { "macOS-AppleSilicon.zip" } else { "macOS-Intel.zip" }
     } else if cfg!(windows) {
-        if cfg!(target_arch = "aarch64") { "SW-Pack-Windows-ARM64.exe" } else { "SW-Pack-Windows-x64.exe" }
+        if cfg!(target_arch = "aarch64") { "Windows-ARM64.exe" } else { "Windows-x64.exe" }
     } else if std::env::var_os("APPIMAGE").is_some() {
-        "SW-Pack-Linux-x86_64.AppImage"
+        "Linux-x86_64.AppImage"
     } else {
-        "SW-Pack-Linux-x86_64.deb"
+        "Linux-x86_64.deb"
     }
 }
 
@@ -164,6 +172,16 @@ mod tests {
         assert!(r.download.is_some());
         assert_eq!(short_notes(&r.notes, 5), vec![(true, "Added".to_string()), (false, "\u{2022}  Update check".to_string())]);
         assert!(parse(r#"{"message":"Not Found"}"#).is_err());
+    }
+
+    #[test]
+    fn file_names() {
+        let sys = asset_system();
+        assert!(fits_this_computer(&format!("SW-Pack-{sys}")));
+        assert!(fits_this_computer(&format!("SW-Pack-0.6.0-{sys}")));
+        assert!(!fits_this_computer(&format!("SW-Pack-x-{sys}")));
+        assert!(!fits_this_computer("SW-Pack-0.6.0-Something-else.zip"));
+        assert!(!fits_this_computer("THIRD-PARTY-LICENSES.txt"));
     }
 }
 

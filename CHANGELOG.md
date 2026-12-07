@@ -8,6 +8,9 @@ All notable changes to SW Pack. The format follows
 
 ### Changed
 
+- Download files carry the version in their name, for example
+  `SW-Pack-0.6.0-Windows-x64.exe`. The update check finds both the new and the
+  old names.
 - The Flat format tip says it suits Onshape and other CAD programs that import
   a whole assembly as one zip.
 

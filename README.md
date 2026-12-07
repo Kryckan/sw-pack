@@ -59,14 +59,16 @@ and where SolidWorks last saw it.
 
 Get the newest version from **[Releases](https://github.com/Kryckan/sw-pack/releases/latest)**.
 
+The version is in each file name, for example `SW-Pack-0.6.0-Windows-x64.exe`.
+
 | System | File |
 |---|---|
-| macOS, Apple silicon (M1 and later) | `SW-Pack-macOS-AppleSilicon.zip` |
-| macOS, Intel | `SW-Pack-macOS-Intel.zip` |
-| Windows, x64 (most PCs) | `SW-Pack-Windows-x64.exe` |
-| Windows, ARM64 | `SW-Pack-Windows-ARM64.exe` |
-| Linux, Debian and Ubuntu | `SW-Pack-Linux-x86_64.deb` |
-| Linux, any distribution | `SW-Pack-Linux-x86_64.AppImage` |
+| macOS, Apple silicon (M1 and later) | `SW-Pack-<version>-macOS-AppleSilicon.zip` |
+| macOS, Intel | `SW-Pack-<version>-macOS-Intel.zip` |
+| Windows, x64 (most PCs) | `SW-Pack-<version>-Windows-x64.exe` |
+| Windows, ARM64 | `SW-Pack-<version>-Windows-ARM64.exe` |
+| Linux, Debian and Ubuntu | `SW-Pack-<version>-Linux-x86_64.deb` |
+| Linux, any distribution | `SW-Pack-<version>-Linux-x86_64.AppImage` |
 
 ### First start
 
@@ -93,7 +95,7 @@ and older it still works. Prefer Terminal? This does the same:
 **Windows**
 
 If *Windows protected your PC* appears, click **More info**, then **Run anyway**.
-- **Linux:** install the `.deb` with `sudo apt install ./SW-Pack-Linux-x86_64.deb`,
+- **Linux:** install the `.deb` with `sudo apt install ./SW-Pack-<version>-Linux-x86_64.deb`,
   or make the AppImage executable (`chmod +x`) and run it.
 
 ## How to use it

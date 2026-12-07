@@ -53,11 +53,14 @@ jobs:
       matrix:
         include:
           - target: aarch64-apple-darwin
-            name: SW-Pack-macOS-AppleSilicon.zip
+            system: macOS-AppleSilicon.zip
           - target: x86_64-apple-darwin
-            name: SW-Pack-macOS-Intel.zip
+            system: macOS-Intel.zip
     steps:
       - uses: actions/checkout@v5
+      - name: File name with version
+        shell: bash
+        run: echo "FILE=SW-Pack-$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)-${{ matrix.system }}" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -78,11 +81,11 @@ jobs:
           iconutil -c icns $ICONSET -o "$APP/Contents/Resources/AppIcon.icns"
           cp LICENSE THIRD-PARTY-LICENSES.txt "$APP/Contents/Resources/"
           codesign --force --deep --sign - "$APP"
-          cd dist && ditto -c -k --keepParent "SW Pack.app" ${{ matrix.name }}
+          cd dist && ditto -c -k --keepParent "SW Pack.app" "$FILE"
       - uses: actions/upload-artifact@v6
         with:
-          name: ${{ matrix.name }}
-          path: dist/${{ matrix.name }}
+          name: ${{ env.FILE }}
+          path: dist/${{ env.FILE }}
 
   windows:
     needs: test
@@ -91,23 +94,26 @@ jobs:
       matrix:
         include:
           - target: x86_64-pc-windows-msvc
-            name: SW-Pack-Windows-x64.exe
+            system: Windows-x64.exe
           - target: aarch64-pc-windows-msvc
-            name: SW-Pack-Windows-ARM64.exe
+            system: Windows-ARM64.exe
     steps:
       - uses: actions/checkout@v5
+      - name: File name with version
+        shell: bash
+        run: echo "FILE=SW-Pack-$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)-${{ matrix.system }}" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       - run: cargo build --release --target ${{ matrix.target }}
       - run: |
           mkdir dist
-          copy target\${{ matrix.target }}\release\sw-pack.exe dist\${{ matrix.name }}
+          copy target\${{ matrix.target }}\release\sw-pack.exe dist\%FILE%
         shell: cmd
       - uses: actions/upload-artifact@v6
         with:
-          name: ${{ matrix.name }}
-          path: dist/${{ matrix.name }}
+          name: ${{ env.FILE }}
+          path: dist/${{ env.FILE }}
 
   linux:
     needs: test
@@ -122,7 +128,8 @@ jobs:
         run: |
           cargo install cargo-deb --locked
           cargo deb --no-build --output dist/
-          mv dist/*.deb dist/SW-Pack-Linux-x86_64.deb
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          mv dist/*.deb dist/SW-Pack-$V-Linux-x86_64.deb
       - name: AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -140,13 +147,13 @@ jobs:
           chmod +x $A/AppRun
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
-          ARCH=x86_64 VERSION=$VERSION ./appimagetool $A dist/SW-Pack-Linux-x86_64.AppImage
+          ARCH=x86_64 VERSION=$VERSION ./appimagetool $A dist/SW-Pack-$VERSION-Linux-x86_64.AppImage
       - uses: actions/upload-artifact@v6
         with:
           name: linux
           path: |
-            dist/SW-Pack-Linux-x86_64.deb
-            dist/SW-Pack-Linux-x86_64.AppImage
+            dist/*.deb
+            dist/*.AppImage
 
   release:
     if: startsWith(github.ref, 'refs/tags/v') || inputs.release
@@ -176,16 +183,17 @@ jobs:
 
           | System | File |
           |---|---|
-          | macOS, Apple silicon (M1 and later) | `SW-Pack-macOS-AppleSilicon.zip` |
-          | macOS, Intel | `SW-Pack-macOS-Intel.zip` |
-          | Windows, x64 (most PCs) | `SW-Pack-Windows-x64.exe` |
-          | Windows, ARM64 | `SW-Pack-Windows-ARM64.exe` |
-          | Linux, Debian and Ubuntu | `SW-Pack-Linux-x86_64.deb` |
-          | Linux, any distribution | `SW-Pack-Linux-x86_64.AppImage` |
+          | macOS, Apple silicon (M1 and later) | `SW-Pack-__V__-macOS-AppleSilicon.zip` |
+          | macOS, Intel | `SW-Pack-__V__-macOS-Intel.zip` |
+          | Windows, x64 (most PCs) | `SW-Pack-__V__-Windows-x64.exe` |
+          | Windows, ARM64 | `SW-Pack-__V__-Windows-ARM64.exe` |
+          | Linux, Debian and Ubuntu | `SW-Pack-__V__-Linux-x86_64.deb` |
+          | Linux, any distribution | `SW-Pack-__V__-Linux-x86_64.AppImage` |
 
           The apps are not signed. On a Mac, right-click SW Pack and choose Open the first time. On Windows, choose More info, then Run anyway.
           NOTES
           sed -i 's/^          //' notes.md
+          sed -i "s/__V__/$V/g" notes.md
           cp THIRD-PARTY-LICENSES.txt dl/
           ls -la dl
       - uses: softprops/action-gh-release@v3

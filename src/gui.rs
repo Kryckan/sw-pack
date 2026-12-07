@@ -1011,7 +1011,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 1.0;
                         let dl = rel.download.clone().unwrap_or_else(|| rel.page.clone());
-                        if button(ui, &t("update.download"), Kind::Primary, 0.0, 32.0, true).on_hover_text(update::asset_name()).clicked() {
+                        if button(ui, &t("update.download"), Kind::Primary, 0.0, 32.0, true).on_hover_text(dl.rsplit('/').next().unwrap_or_default()).clicked() {
                             open_url(&dl);
                         }
                         if button(ui, &t("update.notes"), Kind::Ghost, 0.0, 32.0, true).clicked() {
