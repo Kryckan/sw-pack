@@ -76,6 +76,9 @@ you only need to allow it once.
 2. Open **System Settings → Privacy & Security**, scroll down to **Security**,
    and click **Open Anyway** next to *"SW Pack.app" was blocked*. Enter your
    password.
+
+   <img src="docs/screenshots/macos-open-anyway.png" width="620" alt="System Settings, Privacy &amp; Security: &quot;SW Pack.app&quot; was blocked to protect your Mac, with an Open Anyway button">
+
 3. Open SW Pack again and choose **Open Anyway**. From then on it opens normally.
 
 Right-click → **Open** no longer skips the check since macOS 15. On macOS 14
