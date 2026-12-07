@@ -63,11 +63,28 @@ Get the newest version from **[Releases](https://github.com/Kryckan/sw-pack/rele
 | Linux, Debian and Ubuntu | `SW-Pack-Linux-x86_64.deb` |
 | Linux, any distribution | `SW-Pack-Linux-x86_64.AppImage` |
 
-The apps are not signed with a paid certificate, so the system asks once:
+### First start
 
-- **macOS:** unzip, move **SW Pack** to Applications, then right-click it and
-  choose **Open**.
-- **Windows:** if SmartScreen warns, choose **More info**, then **Run anyway**.
+The apps are not signed with a paid certificate, so the system warns the first
+time. SW Pack is open source and built by GitHub Actions from this repository;
+you only need to allow it once.
+
+**macOS 15 Sequoia and later**
+
+1. Unzip and move **SW Pack** to Applications, then open it. macOS says it
+   *could not verify "SW Pack.app"*. Click **Done** (not Move to Bin).
+2. Open **System Settings → Privacy & Security**, scroll down to **Security**,
+   and click **Open Anyway** next to *"SW Pack.app" was blocked*. Enter your
+   password.
+3. Open SW Pack again and choose **Open Anyway**. From then on it opens normally.
+
+Right-click → **Open** no longer skips the check since macOS 15. On macOS 14
+and older it still works. Prefer Terminal? This does the same:
+`xattr -dr com.apple.quarantine "/Applications/SW Pack.app"`
+
+**Windows**
+
+If *Windows protected your PC* appears, click **More info**, then **Run anyway**.
 - **Linux:** install the `.deb` with `sudo apt install ./SW-Pack-Linux-x86_64.deb`,
   or make the AppImage executable (`chmod +x`) and run it.
 
