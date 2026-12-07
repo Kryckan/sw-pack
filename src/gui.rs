@@ -48,6 +48,7 @@ struct Pal {
     TAG_RED: (Color32, Color32),
     TAG_GRAY: (Color32, Color32),
     TAG_BLUE: (Color32, Color32),
+    WARN_BG: Color32,
 }
 
 const LIGHT_PAL: Pal = Pal {
@@ -75,6 +76,7 @@ const LIGHT_PAL: Pal = Pal {
     TAG_RED: (Color32::from_rgb(0xff, 0xd7, 0xd9), Color32::from_rgb(0xa2, 0x19, 0x1f)),
     TAG_GRAY: (Color32::from_rgb(0xe0, 0xe0, 0xe0), Color32::from_rgb(0x16, 0x16, 0x16)),
     TAG_BLUE: (Color32::from_rgb(0xd0, 0xe2, 0xff), Color32::from_rgb(0x00, 0x43, 0xce)),
+    WARN_BG: Color32::from_rgb(0xff, 0xf8, 0xe1),
 };
 
 const DARK_PAL: Pal = Pal {
@@ -102,6 +104,7 @@ const DARK_PAL: Pal = Pal {
     TAG_RED: (Color32::from_rgb(0x75, 0x0e, 0x13), Color32::from_rgb(0xff, 0xd7, 0xd9)),
     TAG_GRAY: (Color32::from_rgb(0x39, 0x39, 0x39), Color32::from_rgb(0xf4, 0xf4, 0xf4)),
     TAG_BLUE: (Color32::from_rgb(0x00, 0x2d, 0x9c), Color32::from_rgb(0xd0, 0xe2, 0xff)),
+    WARN_BG: Color32::from_rgb(0x3d, 0x33, 0x0f),
 };
 
 static DARK_ON: AtomicBool = AtomicBool::new(false);
@@ -832,6 +835,34 @@ fn label(ui: &mut egui::Ui, text: &str) {
     ui.label(rt(text, sans(12.0), pal().TEXT2));
 }
 
+/// The title of a page (28 light) and one line on what to do now.
+fn page_title(ui: &mut egui::Ui, title: &str, sub: &str) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    ui.label(rt(title, light(28.0), pal().TEXT));
+    ui.add_space(8.0);
+    ui.label(rt(sub, sans(14.0), pal().TEXT2));
+    ui.add_space(32.0);
+}
+
+/// A section heading (16 semibold) with an optional helper line, and
+/// something on the right such as a button or filter chips.
+fn section(ui: &mut egui::Ui, title: &str, helper: &str, right: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.label(rt(title, semi(16.0), pal().TEXT));
+            if !helper.is_empty() {
+                ui.label(rt(helper, sans(12.0), pal().TEXT2));
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), right);
+    });
+    ui.add_space(8.0);
+}
+
+/// Space between two sections of a page.
+const SECTION_GAP: f32 = 32.0;
+
 fn checkbox(ui: &mut egui::Ui, on: &mut bool, text: &str) -> egui::Response {
     ui.checkbox(on, rt(text, sans(14.0), pal().TEXT))
 }
@@ -842,22 +873,6 @@ fn progress_bar(ui: &mut egui::Ui, frac: f32, h: f32, color: Color32) {
     let mut r = rect;
     r.set_width(rect.width() * frac.clamp(0.0, 1.0));
     ui.painter().rect_filled(r, CornerRadius::ZERO, color);
-}
-
-fn tile(ui: &mut egui::Ui, w: f32, title: &str, value: &str, sub: &str, alert: bool) {
-    egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
-        ui.set_width(w - 32.0);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(rt(title, sans(12.0), pal().TEXT2));
-            ui.horizontal(|ui| {
-                ui.label(rt(value, light(32.0), if alert { pal().RED } else { pal().TEXT }));
-                if !sub.is_empty() {
-                    ui.label(rt(sub, sans(14.0), pal().TEXT2));
-                }
-            });
-        });
-    });
 }
 
 fn icon_check(p: &egui::Painter, c: Pos2, r: f32, fill: Color32) {
@@ -1216,19 +1231,20 @@ impl App {
                 ));
             });
             ui.add_space(32.0);
-            let steps: Vec<(String, String)> = (1..=4).map(|i| (t(&format!("welcome.{i}.title")), t(&format!("welcome.{i}.text")))).collect();
-            let w = (ui.available_width() - 3.0 * 16.0) / 4.0;
+            let steps: Vec<(String, String)> = (1..=5).map(|i| (t(&format!("welcome.{i}.title")), t(&format!("welcome.{i}.text")))).collect();
+            let w = (ui.available_width() - 4.0 * 16.0) / 5.0;
+            let galleys: Vec<_> = steps.iter().map(|(_, d)| ui.painter().layout(d.to_string(), sans(14.0), pal().TEXT2, w - 32.0)).collect();
+            let h = 78.0 + galleys.iter().map(|g| g.size().y).fold(0.0, f32::max) + 24.0;
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
-                for (i, (title, d)) in steps.iter().enumerate() {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 200.0), Sense::hover());
+                for (i, ((title, _), g)) in steps.iter().zip(galleys).enumerate() {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
                     let p = ui.painter();
                     p.rect_filled(rect, CornerRadius::ZERO, pal().LAYER);
                     p.line_segment([rect.left_top(), rect.right_top()], Stroke::new(2.0, pal().BLUE));
-                    p.text(rect.left_top() + Vec2::new(24.0, 24.0), Align2::LEFT_TOP, format!("0{}", i + 1), mono(12.0), pal().TEXT2);
-                    p.text(rect.left_top() + Vec2::new(24.0, 48.0), Align2::LEFT_TOP, title, sans(20.0), pal().TEXT);
-                    let g = p.layout(d.to_string(), sans(14.0), pal().TEXT2, w - 48.0);
-                    p.galley(rect.left_top() + Vec2::new(24.0, 86.0), g, pal().TEXT2);
+                    p.text(rect.left_top() + Vec2::new(16.0, 18.0), Align2::LEFT_TOP, format!("0{}", i + 1), mono(12.0), pal().TEXT2);
+                    p.text(rect.left_top() + Vec2::new(16.0, 40.0), Align2::LEFT_TOP, title, sans(20.0), pal().TEXT);
+                    p.galley(rect.left_top() + Vec2::new(16.0, 78.0), g, pal().TEXT2);
                 }
             });
         });
@@ -1250,28 +1266,17 @@ impl App {
     // ------------------------------------------------------------ 1 select
 
     fn select(&mut self, ui: &mut egui::Ui) {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        ui.label(rt(t("select.title"), light(28.0), pal().TEXT));
-        ui.add_space(4.0);
-        ui.label(rt(t("select.subtitle"), sans(14.0), pal().TEXT2));
-        ui.add_space(24.0);
+        page_title(ui, &t("select.title"), &t("select.subtitle"));
 
         // The folder with the assemblies
-        ui.horizontal(|ui| {
-            label(ui, &t("select.root_label"));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let info = if self.listing {
-                    t("select.looking")
-                } else if self.project.is_some() {
-                    tn("select.count", self.assemblies.len(), &[])
-                } else {
-                    String::new()
-                };
-                ui.add_space(160.0);
-                ui.label(rt(info, sans(12.0), pal().TEXT2));
-            });
-        });
-        ui.add_space(8.0);
+        let helper = if self.listing {
+            t("select.looking")
+        } else if self.project.is_some() {
+            format!("{} {}", t("select.folder_help"), tn("select.found", self.assemblies.len(), &[]))
+        } else {
+            t("select.folder_help")
+        };
+        section(ui, &t("select.root_label"), &helper, |_| {});
         let mut choose = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -1297,19 +1302,20 @@ impl App {
             let start = self.project.clone();
             self.open_folder_dialog(&ui.ctx().clone(), PickFor::Project, t("select.root_dialog"), start, false);
         }
-        ui.add_space(24.0);
+        ui.add_space(SECTION_GAP);
         let Some(root) = self.project.clone() else {
             ui.label(rt(t("select.start_hint"), sans(14.0), pal().TEXT2));
             return;
         };
 
-        // Tabs
-        ui.horizontal(|ui| {
+        // The assemblies, with tabs for picking or a whole folder
+        let help = if self.mode == Mode::Pick { t("select.list_help") } else { t("select.folder_tab_help") };
+        section(ui, &t("select.list_title"), &help, |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            for (m, tab) in [(Mode::Pick, t("select.tab_pick")), (Mode::Folder, t("select.tab_folder"))] {
+            for (m, tab) in [(Mode::Folder, t("select.tab_folder")), (Mode::Pick, t("select.tab_pick"))] {
                 let on = self.mode == m;
                 let g = ui.painter().layout_no_wrap(tab, if on { semi(14.0) } else { sans(14.0) }, pal().TEXT);
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 32.0, 48.0), Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 32.0, 40.0), Sense::click());
                 let p = ui.painter();
                 p.rect_filled(rect, CornerRadius::ZERO, if on { pal().LAYER } else if resp.hovered() { pal().TAB_HOVER } else { pal().BORDER });
                 if on {
@@ -1604,54 +1610,35 @@ impl App {
         let total = res.reports.len();
         let ok = res.ok_count();
         let bad = total - ok;
-        let files: usize = self.to_pack().iter().map(|r| r.included.len() + r.drawings.len()).sum();
-        let bytes: u64 = self.to_pack().iter().map(|r| r.bytes).sum();
-
-        ui.spacing_mut().item_spacing.y = 0.0;
-        ui.label(rt(t("check.title"), light(28.0), pal().TEXT));
-        ui.add_space(4.0);
-        let sub = if res.skipped_sub.is_empty() {
-            t("check.subtitle")
-        } else {
-            tn("check.subtitle_skipped", res.skipped_sub.len(), &[])
-        };
-        ui.label(rt(sub, sans(14.0), pal().TEXT2));
-        ui.add_space(24.0);
+        // The title gives the result; the line under it says what to do.
+        let title = if bad == 0 { tn("check.title_ok", total, &[]) } else { tf("check.title_missing", &[("bad", &bad), ("total", &total)]) };
+        let mut sub = if bad == 0 { t("check.subtitle_ok") } else { t("check.subtitle_missing") };
+        if !res.skipped_sub.is_empty() {
+            sub = format!("{sub} {}", tn("check.skipped", res.skipped_sub.len(), &[]));
+        }
+        page_title(ui, &title, &sub);
 
         let hint = top_missing_folder(res);
         self.search_panel(ui, bad, hint);
-        ui.add_space(24.0);
+        ui.add_space(SECTION_GAP);
         let Some(res) = &self.result else { return };
 
-        let w = (ui.available_width() - 3.0) / 4.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 1.0;
-            tile(ui, w, &t("tile.assemblies"), &total.to_string(), "", false);
-            tile(ui, w, &t("tile.complete"), &ok.to_string(), "", false);
-            tile(ui, w, &t("tile.missing"), &bad.to_string(), &tn("tile.missing_unit", bad, &[]), bad > 0);
-            tile(ui, w, &t("tile.to_zip"), &files.to_string(), &tf("tile.to_zip_unit", &[("size", &fmt_bytes(bytes))]), false);
-        });
-        ui.add_space(24.0);
-
-        // filter bar
-        egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(rt(t("check.show"), sans(14.0), pal().TEXT2));
-                ui.add_space(8.0);
-                for (s, chip) in [(Show::All, tf("filter.all", &[("n", &total)])), (Show::Problems, tf("filter.problems", &[("n", &bad)])), (Show::Complete, tf("filter.complete", &[("n", &ok)]))] {
-                    let on = self.show == s;
-                    let g = ui.painter().layout_no_wrap(chip, sans(12.0), pal().TEXT);
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 16.0, 24.0), Sense::click());
-                    let col = if on { pal().TAG_BLUE } else { pal().TAG_GRAY };
-                    ui.painter().rect_filled(rect, CornerRadius::same(12), if resp.hovered() && !on { pal().TAB_HOVER } else { col.0 });
-                    ui.painter().galley(Pos2::new(rect.left() + 8.0, rect.center().y - g.size().y / 2.0), g, col.1);
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        self.show = s;
-                    }
+        let mut show = self.show;
+        section(ui, &t("check.list_title"), &t("check.list_help"), |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for (s, chip) in [(Show::Complete, tf("filter.complete", &[("n", &ok)])), (Show::Problems, tf("filter.problems", &[("n", &bad)])), (Show::All, tf("filter.all", &[("n", &total)]))] {
+                let on = show == s;
+                let g = ui.painter().layout_no_wrap(chip, sans(12.0), pal().TEXT);
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 16.0, 24.0), Sense::click());
+                let col = if on { pal().TAG_BLUE } else { pal().TAG_GRAY };
+                ui.painter().rect_filled(rect, CornerRadius::same(12), if resp.hovered() && !on { pal().TAB_HOVER } else { col.0 });
+                ui.painter().galley(Pos2::new(rect.left() + 8.0, rect.center().y - g.size().y / 2.0), g, col.1);
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    show = s;
                 }
-            });
+            }
         });
+        self.show = show;
 
         let w = ui.available_width();
         let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
@@ -1725,39 +1712,28 @@ impl App {
     /// Step 3: the folders searched for parts, with a way to add more when
     /// something is missing. Adding or removing a folder checks again.
     fn search_panel(&mut self, ui: &mut egui::Ui, missing: usize, hint: Option<String>) {
-        let accent = if missing > 0 { pal().RED } else { pal().GREEN };
         let mut remove: Option<usize> = None;
         let mut add = false;
-        let r = egui::Frame::new().fill(pal().LAYER).inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 12 }).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 4.0;
-            ui.horizontal(|ui| {
-                ui.label(rt(t("search.title"), semi(14.0), pal().TEXT));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let kind = if missing > 0 { Kind::Primary } else { Kind::Tertiary };
-                    if button(ui, &t("search.add"), kind, 0.0, 32.0, true).on_hover_text(t("search.add_tip")).clicked() {
-                        add = true;
-                    }
-                });
-            });
-            let msg = if missing > 0 { tn("search.missing", missing, &[]) } else { t("search.all_found") };
-            ui.add(egui::Label::new(rt(msg, sans(14.0), pal().TEXT)).wrap());
-            if let (true, Some(h)) = (missing > 0, hint) {
-                ui.add(egui::Label::new(rt(tf("search.hint", &[("path", &h)]), sans(12.0), pal().TEXT2)).wrap());
+        section(ui, &t("search.title"), &t("search.help"), |ui| {
+            let kind = if missing > 0 { Kind::Primary } else { Kind::Tertiary };
+            if button(ui, &t("search.add"), kind, 0.0, 40.0, true).on_hover_text(t("search.add_tip")).clicked() {
+                add = true;
             }
-            ui.add_space(4.0);
+        });
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
             let rows: Vec<(PathBuf, bool)> = self.project.iter().map(|p| (p.clone(), false)).chain(self.extra.iter().map(|p| (p.clone(), true))).collect();
             for (i, (path, removable)) in rows.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let w = ui.available_width();
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 32.0), Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
                     let p = ui.painter();
-                    p.rect_filled(rect, CornerRadius::ZERO, pal().BG);
-                    let tag_w = if *removable { 40.0 } else { 160.0 };
-                    paint_text(p, Pos2::new(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, &path.display().to_string(), sans(13.0), pal().TEXT, w - tag_w - 24.0);
+                    p.rect_filled(rect, CornerRadius::ZERO, pal().LAYER);
+                    let tag_w = if *removable { 40.0 } else { 200.0 };
+                    paint_text(p, Pos2::new(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, &path.display().to_string(), sans(14.0), pal().TEXT, w - tag_w - 32.0);
                     if *removable {
-                        let xr = Rect::from_center_size(Pos2::new(rect.right() - 16.0, rect.center().y), Vec2::splat(28.0));
+                        let xr = Rect::from_center_size(Pos2::new(rect.right() - 20.0, rect.center().y), Vec2::splat(32.0));
                         let resp = ui.interact(xr, ui.make_persistent_id(("remove-extra", i)), Sense::click());
                         let p = ui.painter();
                         if resp.hovered() {
@@ -1771,13 +1747,24 @@ impl App {
                             remove = Some(i - 1);
                         }
                     } else {
-                        p.text(Pos2::new(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, t("search.assembly_folder"), sans(12.0), pal().TEXT2);
+                        p.text(Pos2::new(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, t("search.assembly_folder"), sans(12.0), pal().TEXT2);
                     }
                 });
             }
         });
-        let rect = r.response.rect;
-        ui.painter().line_segment([rect.left_top() + Vec2::new(1.5, 0.0), rect.left_bottom() + Vec2::new(1.5, 0.0)], Stroke::new(3.0, accent));
+        // where the missing files were last saved
+        if let (true, Some(h)) = (missing > 0, hint) {
+            ui.add_space(8.0);
+            egui::Frame::new().fill(pal().WARN_BG).inner_margin(Margin::symmetric(16, 8)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                    icon_warn(ui.painter(), r.center(), 7.0);
+                    ui.add_space(4.0);
+                    ui.add(egui::Label::new(rt(tf("search.hint", &[("path", &h)]), sans(14.0), pal().TEXT)).wrap());
+                });
+            });
+        }
         if let Some(i) = remove {
             let mut e = self.extra.clone();
             e.remove(i);
@@ -1894,11 +1881,10 @@ impl App {
     }
 
     fn footer_check(&mut self, ui: &mut egui::Ui) {
-        checkbox(ui, &mut self.only_complete, &t("check.only_complete"));
-        let n = self.to_pack().len();
+        let (ok, total) = self.result.as_ref().map(|r| (r.ok_count(), r.reports.len())).unwrap_or((0, 0));
+        ui.label(rt(tf("check.footer", &[("ok", &ok), ("total", &total)]), sans(14.0), pal().TEXT));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let label_t = if n == 0 { t("check.pack_none") } else { t("check.continue") };
-            if button(ui, &label_t, Kind::Primary, 220.0, 64.0, n > 0).clicked() {
+            if button(ui, &t("check.continue"), Kind::Primary, 220.0, 64.0, total > 0).clicked() {
                 self.stage = Stage::Review;
             }
             if button(ui, &t("common.back"), Kind::Secondary, 160.0, 64.0, true).clicked() {
@@ -1910,15 +1896,157 @@ impl App {
     // ------------------------------------------------------------ 4 pack: where and what name
 
     fn review(&mut self, ui: &mut egui::Ui) {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        ui.label(rt(t("review.title"), light(28.0), pal().TEXT));
-        ui.add_space(4.0);
-        ui.label(rt(t("review.subtitle"), sans(14.0), pal().TEXT2));
-        ui.add_space(24.0);
+        egui::ScrollArea::vertical().id_salt("reviewpage").auto_shrink([false, false]).show(ui, |ui| {
+            ui.set_width(ui.available_width() - 16.0);
+            self.review_page(ui);
+        });
+    }
 
-        // where
-        label(ui, &t("review.save_to"));
-        ui.add_space(8.0);
+    /// Step 4: the zip format, the zip names and where to save. Nothing is
+    /// written until Pack is pressed.
+    fn review_page(&mut self, ui: &mut egui::Ui) {
+        page_title(ui, &t("review.title"), &t("review.subtitle"));
+
+        // 1. how: two cards with the description always visible
+        section(ui, &t("select.format"), "", |_| {});
+        let mut pick: Option<pack::Format> = None;
+        let gap = 16.0;
+        let cw = (ui.available_width() - gap) / 2.0;
+        let cards = [(pack::Format::Onshape, "onshape"), (pack::Format::PackAndGo, "pack_and_go")];
+        let galleys: Vec<_> = cards.iter().map(|(_, k)| ui.painter().layout(t(&format!("format.{k}_tip")), sans(12.0), pal().TEXT2, cw - 64.0)).collect();
+        let ch = 16.0 + 20.0 + 4.0 + galleys.iter().map(|g| g.size().y).fold(0.0, f32::max) + 16.0;
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for ((f, key), g) in cards.iter().zip(galleys) {
+                let on = self.format == *f;
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(cw, ch), Sense::click());
+                let p = ui.painter();
+                p.rect_filled(rect, CornerRadius::ZERO, if resp.hovered() && !on { pal().LAYER_HOVER } else { pal().LAYER });
+                if on {
+                    p.rect_stroke(rect.shrink(1.0), CornerRadius::ZERO, Stroke::new(2.0, pal().BLUE), egui::StrokeKind::Inside);
+                }
+                let c = Pos2::new(rect.left() + 24.0, rect.top() + 26.0);
+                p.circle_stroke(c, 7.0, Stroke::new(1.0, if on { pal().BLUE } else { pal().TEXT }));
+                if on {
+                    p.circle_filled(c, 4.0, pal().BLUE);
+                }
+                p.text(Pos2::new(rect.left() + 44.0, rect.top() + 16.0), Align2::LEFT_TOP, t(&format!("format.{key}")), semi(14.0), pal().TEXT);
+                p.galley(Pos2::new(rect.left() + 44.0, rect.top() + 40.0), g, pal().TEXT2);
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
+                    pick = Some(*f);
+                }
+            }
+        });
+        if let Some(f) = pick {
+            self.change_format(f);
+            return;
+        }
+        ui.add_space(SECTION_GAP);
+
+        // 2. what: one row per assembly, with the zip name to edit
+        let mut only_complete = self.only_complete;
+        section(ui, &t("review.zips"), &t("review.zips_help"), |ui| {
+            checkbox(ui, &mut only_complete, &t("check.only_complete"));
+        });
+        self.only_complete = only_complete;
+        let onshape = self.format == pack::Format::Onshape;
+        let roots = self.roots.clone();
+        let Some(res) = self.result.as_mut() else { return };
+        // names in use, to warn about two zips with the same name
+        let mut count: HashMap<String, usize> = HashMap::new();
+        for r in res.reports.iter().filter(|r| !only_complete || r.is_clean()) {
+            let custom = pack::clean_zip_stem(&r.zip_stem);
+            let stem = if custom.is_empty() { r.top.file_stem().unwrap_or_default().to_string_lossy().to_string() } else { custom };
+            *count.entry(stem.to_lowercase()).or_default() += 1;
+        }
+        let w = ui.available_width();
+        let c_name = 16.0 + w * 0.4;
+        let c_files = w - 150.0;
+        let c_size = w - 80.0;
+        let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
+        let p = ui.painter();
+        p.rect_filled(hr, CornerRadius::ZERO, pal().BORDER);
+        p.text(Pos2::new(hr.left() + 16.0, hr.center().y), Align2::LEFT_CENTER, t("col.assembly"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(hr.left() + c_name, hr.center().y), Align2::LEFT_CENTER, t("review.col_name"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(hr.left() + c_files, hr.center().y), Align2::LEFT_CENTER, t("col.files"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(hr.left() + c_size, hr.center().y), Align2::LEFT_CENTER, t("col.size"), semi(14.0), pal().TEXT);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for r in res.reports.iter_mut() {
+                let packed = !only_complete || r.is_clean();
+                let default_stem = r.top.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                let custom = pack::clean_zip_stem(&r.zip_stem);
+                let stem = if custom.is_empty() { default_stem.clone() } else { custom };
+                let renamed = stem.to_lowercase() != default_stem.to_lowercase();
+                let dup = packed && count.get(&stem.to_lowercase()).copied().unwrap_or(0) > 1;
+                let note = if dup {
+                    Some((tf("review.duplicate", &[("name", &stem)]), pal().RED))
+                } else if packed && renamed && onshape {
+                    Some((tf("review.onshape_name", &[("name", &default_stem)]), pal().TEXT2))
+                } else {
+                    None
+                };
+                let fg = if packed { pal().TEXT } else { pal().TEXT_OFF };
+                egui::Frame::new().fill(pal().LAYER).inner_margin(Margin { left: 16, right: 16, top: 10, bottom: 10 }).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let row = ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.allocate_ui_with_layout(Vec2::new(c_name - 24.0, 36.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.set_width(c_name - 24.0);
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.label(rt(&default_stem, sans(14.0), fg));
+                            ui.label(rt(r.top.parent().map(|d| pack::rel_to(&roots, d)).unwrap_or_default(), sans(12.0), pal().TEXT2));
+                        });
+                        if !packed {
+                            ui.label(rt(t("review.not_packed"), sans(12.0), pal().TEXT2));
+                            return;
+                        }
+                        if r.zip_stem.is_empty() {
+                            r.zip_stem = default_stem.clone();
+                        }
+                        let edit_w = (c_files - c_name - 120.0).max(120.0);
+                        ui.add(egui::TextEdit::singleline(&mut r.zip_stem).desired_width(edit_w).font(sans(14.0)).margin(Margin::symmetric(8, 6)))
+                            .on_hover_text(t("review.name_tip"));
+                        ui.label(rt(".zip", sans(14.0), pal().TEXT2));
+                        if renamed {
+                            let rr = ui.add(egui::Label::new(rt(t("review.reset"), sans(12.0), pal().LINK)).sense(Sense::click()));
+                            if rr.on_hover_text(tf("review.reset_tip", &[("name", &default_stem)])).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                r.zip_stem = default_stem.clone();
+                            }
+                        }
+                    });
+                    let rr = row.response.rect;
+                    let y = rr.top() + 18.0;
+                    let left = ui.min_rect().left() - 16.0;
+                    ui.painter().text(Pos2::new(left + c_files, y), Align2::LEFT_CENTER, (r.included.len() + r.drawings.len()).to_string(), mono(12.0), fg);
+                    ui.painter().text(Pos2::new(left + c_size, y), Align2::LEFT_CENTER, fmt_bytes(r.bytes), mono(12.0), fg);
+                    if let Some((msg, c)) = note {
+                        ui.add_space(4.0);
+                        ui.label(rt(msg, sans(12.0), c));
+                    }
+                });
+                let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+                ui.painter().rect_filled(line, CornerRadius::ZERO, pal().BORDER);
+            }
+        });
+        ui.add_space(SECTION_GAP);
+
+        // 3. where
+        let helper = t("review.run_folder");
+        let is_custom = self.dest.is_some();
+        let mut reset = false;
+        section(ui, &t("review.save_to"), &helper, |ui| {
+            if is_custom {
+                let r = ui.add(egui::Label::new(rt(t("check.default"), sans(14.0), pal().LINK)).sense(Sense::click()));
+                if r.on_hover_text(t("check.default_tip")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    reset = true;
+                }
+            }
+        });
+        if reset {
+            save_setting("destination.txt", "");
+            self.dest = None;
+        }
         let dest = self.dest.clone().unwrap_or_else(|| self.default_dest());
         let mut choose = false;
         ui.horizontal(|ui| {
@@ -1936,129 +2064,11 @@ impl App {
                 choose = true;
             }
         });
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label(rt(t("review.run_folder"), sans(12.0), pal().TEXT2));
-            if self.dest.is_some() {
-                ui.add_space(8.0);
-                let r = ui.add(egui::Label::new(rt(t("check.default"), sans(12.0), pal().LINK)).sense(Sense::click()));
-                if r.on_hover_text(t("check.default_tip")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    save_setting("destination.txt", "");
-                    self.dest = None;
-                }
-            }
-        });
         if choose {
             let start = if dest.is_dir() { Some(dest.clone()) } else { self.project.clone() };
             self.open_folder_dialog(&ui.ctx().clone(), PickFor::Dest, t("check.dest_dialog"), start, false);
         }
         ui.add_space(24.0);
-
-        // how
-        label(ui, &t("select.format"));
-        ui.add_space(8.0);
-        let mut pick: Option<pack::Format> = None;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            for (f, key) in [(pack::Format::Onshape, "onshape"), (pack::Format::PackAndGo, "pack_and_go")] {
-                let on = self.format == f;
-                let g = ui.painter().layout_no_wrap(t(&format!("format.{key}")), sans(14.0), pal().TEXT);
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 32.0, 32.0), Sense::click());
-                let col = if on { pal().TAG_BLUE } else { pal().TAG_GRAY };
-                ui.painter().rect_filled(rect, CornerRadius::same(16), if resp.hovered() && !on { pal().TAB_HOVER } else { col.0 });
-                ui.painter().galley(Pos2::new(rect.left() + 16.0, rect.center().y - g.size().y / 2.0), g, col.1);
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
-                    pick = Some(f);
-                }
-            }
-        });
-        ui.add_space(8.0);
-        let key = if self.format == pack::Format::PackAndGo { "pack_and_go" } else { "onshape" };
-        ui.label(rt(t(&format!("format.{key}_tip")), sans(12.0), pal().TEXT2));
-        if let Some(f) = pick {
-            self.change_format(f);
-            return;
-        }
-        ui.add_space(24.0);
-
-        // what
-        label(ui, &t("review.zips"));
-        ui.add_space(8.0);
-        let onshape = self.format == pack::Format::Onshape;
-        let only_complete = self.only_complete;
-        let Some(res) = self.result.as_mut() else { return };
-        let idx: Vec<usize> = (0..res.reports.len()).filter(|&i| !only_complete || res.reports[i].is_clean()).collect();
-        // names in use, to warn about two zips with the same name
-        let mut count: HashMap<String, usize> = HashMap::new();
-        for &i in &idx {
-            let r = &res.reports[i];
-            let custom = pack::clean_zip_stem(&r.zip_stem);
-            let stem = if custom.is_empty() { r.top.file_stem().unwrap_or_default().to_string_lossy().to_string() } else { custom };
-            *count.entry(stem.to_lowercase()).or_default() += 1;
-        }
-        let w = ui.available_width();
-        let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
-        let p = ui.painter();
-        p.rect_filled(hr, CornerRadius::ZERO, pal().BORDER);
-        p.text(Pos2::new(hr.left() + 16.0, hr.center().y), Align2::LEFT_CENTER, t("col.assembly"), semi(14.0), pal().TEXT);
-        p.text(Pos2::new(hr.left() + w * 0.4, hr.center().y), Align2::LEFT_CENTER, t("review.col_name"), semi(14.0), pal().TEXT);
-        p.text(Pos2::new(hr.right() - 180.0, hr.center().y), Align2::LEFT_CENTER, t("col.files"), semi(14.0), pal().TEXT);
-        p.text(Pos2::new(hr.right() - 100.0, hr.center().y), Align2::LEFT_CENTER, t("col.size"), semi(14.0), pal().TEXT);
-        egui::ScrollArea::vertical().id_salt("review").auto_shrink([false, false]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for &i in &idx {
-                let r = &mut res.reports[i];
-                let default_stem = r.top.file_stem().unwrap_or_default().to_string_lossy().to_string();
-                let custom = pack::clean_zip_stem(&r.zip_stem);
-                let stem = if custom.is_empty() { default_stem.clone() } else { custom };
-                let renamed = stem.to_lowercase() != default_stem.to_lowercase();
-                let dup = count.get(&stem.to_lowercase()).copied().unwrap_or(0) > 1;
-                let note = if dup {
-                    Some((tf("review.duplicate", &[("name", &stem)]), pal().RED))
-                } else if renamed && onshape {
-                    Some((tf("review.onshape_name", &[("name", &default_stem)]), Color32::from_rgb(0xb2, 0x86, 0x00)))
-                } else {
-                    None
-                };
-                egui::Frame::new().fill(pal().LAYER).inner_margin(Margin { left: 16, right: 16, top: 10, bottom: 10 }).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let col = ui.available_width();
-                        ui.allocate_ui_with_layout(Vec2::new(col * 0.4 - 16.0, 36.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                            ui.set_width(col * 0.4 - 16.0);
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.label(rt(&default_stem, sans(14.0), pal().TEXT));
-                            ui.label(rt(r.top.parent().map(|d| pack::rel_to(&self.roots, d)).unwrap_or_default(), sans(12.0), pal().TEXT2));
-                        });
-                        if r.zip_stem.is_empty() {
-                            r.zip_stem = default_stem.clone();
-                        }
-                        let edit_w = (col * 0.6 - 260.0).max(160.0);
-                        ui.add(egui::TextEdit::singleline(&mut r.zip_stem).desired_width(edit_w).font(sans(14.0)).margin(Margin::symmetric(8, 6)))
-                            .on_hover_text(t("review.name_tip"));
-                        ui.label(rt(".zip", sans(14.0), pal().TEXT2));
-                        if renamed {
-                            let rr = ui.add(egui::Label::new(rt(t("review.reset"), sans(12.0), pal().LINK)).sense(Sense::click()));
-                            if rr.on_hover_text(tf("review.reset_tip", &[("name", &default_stem)])).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                r.zip_stem = default_stem.clone();
-                            }
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add_space(0.0);
-                            let (rect, _) = ui.allocate_exact_size(Vec2::new(164.0, 20.0), Sense::hover());
-                            ui.painter().text(Pos2::new(rect.left(), rect.center().y), Align2::LEFT_CENTER, (r.included.len() + r.drawings.len()).to_string(), mono(12.0), pal().TEXT);
-                            ui.painter().text(Pos2::new(rect.left() + 80.0, rect.center().y), Align2::LEFT_CENTER, fmt_bytes(r.bytes), mono(12.0), pal().TEXT);
-                        });
-                    });
-                    if let Some((msg, c)) = note {
-                        ui.add_space(4.0);
-                        ui.label(rt(msg, sans(12.0), c));
-                    }
-                });
-                let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
-                ui.painter().rect_filled(line, CornerRadius::ZERO, pal().BORDER);
-            }
-        });
     }
 
     fn footer_review(&mut self, ui: &mut egui::Ui) {
@@ -2161,7 +2171,7 @@ impl App {
         let Some(res) = &self.result else { return };
         let packed: Vec<&Report> = res.reports.iter().filter(|r| r.zip_path.as_os_str().len() > 0).collect();
         let not_packed = res.reports.len() - packed.len();
-        let files: usize = packed.iter().map(|r| r.included.len()).sum();
+        let files: usize = packed.iter().map(|r| r.included.len() + r.drawings.len()).sum();
         let bytes: u64 = packed.iter().map(|r| r.bytes).sum();
         let secs = self.progress.started.elapsed().as_secs_f64();
 
@@ -2198,13 +2208,17 @@ impl App {
         ui.painter().line_segment([br.left_top() + Vec2::new(1.5, 0.0), br.left_bottom() + Vec2::new(1.5, 0.0)], Stroke::new(3.0, ok_col));
         ui.add_space(16.0);
         ui.spacing_mut().item_spacing.x = 16.0;
-        ui.columns(2, |cols| {
-            let ui = &mut cols[0];
+        let card = |ui: &mut egui::Ui, title: &str, body: &mut dyn FnMut(&mut egui::Ui)| {
             egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.set_min_height(240.0);
                 ui.spacing_mut().item_spacing.y = 8.0;
-                ui.label(rt(t("done.saved_in"), semi(16.0), pal().TEXT));
+                ui.label(rt(title, semi(16.0), pal().TEXT));
+                body(ui);
+            });
+        };
+        let pg = self.format == pack::Format::PackAndGo;
+        ui.columns(2, |cols| {
+            card(&mut cols[0], &t("done.saved_in"), &mut |ui| {
                 if let Some(d) = &res.run_dir {
                     ui.label(rt(d.display().to_string(), mono(12.0), pal().TEXT));
                 }
@@ -2217,31 +2231,23 @@ impl App {
                 }
                 list += "export_report.txt";
                 ui.label(rt(list, mono(12.0), pal().TEXT2));
-                ui.label(rt(t("done.report_text"), sans(14.0), pal().TEXT2));
+                ui.add(egui::Label::new(rt(t("done.report_text"), sans(14.0), pal().TEXT2)).wrap());
             });
-            let ui = &mut cols[1];
-            egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.set_min_height(240.0);
-                ui.spacing_mut().item_spacing.y = 8.0;
-                if not_packed > 0 {
-                    ui.label(rt(tf("done.other", &[("n", &not_packed)]), semi(16.0), pal().TEXT));
-                    let top_dir = top_missing_folder(res);
-                    let msg = match top_dir {
-                        Some(d) => tf("done.top_dir", &[("dir", &d)]),
-                        None => t("done.add_missing"),
-                    };
-                    ui.label(rt(msg, sans(14.0), pal().TEXT2));
-                    ui.add_space(8.0);
-                }
-                ui.label(rt(t("done.before"), semi(16.0), pal().TEXT));
-                ui.label(rt(
-                    if self.format == pack::Format::PackAndGo { t("done.pack_and_go_text") } else { t("done.before_text") },
-                    sans(14.0),
-                    pal().TEXT2,
-                ));
+            let (title, text) = if pg { (t("done.next_pg"), t("done.pack_and_go_text")) } else { (t("done.next_flat"), t("done.before_text")) };
+            card(&mut cols[1], &title, &mut |ui| {
+                ui.add(egui::Label::new(rt(&text, sans(14.0), pal().TEXT2)).wrap());
             });
         });
+        if not_packed > 0 {
+            ui.add_space(16.0);
+            let msg = match top_missing_folder(res) {
+                Some(d) => tf("done.top_dir", &[("dir", &d)]),
+                None => t("done.add_missing"),
+            };
+            card(ui, &tn("done.other", not_packed, &[]), &mut |ui| {
+                ui.add(egui::Label::new(rt(&msg, sans(14.0), pal().TEXT2)).wrap());
+            });
+        }
     }
 
     fn footer_done(&mut self, ui: &mut egui::Ui) {

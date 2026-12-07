@@ -103,12 +103,12 @@ If *Windows protected your PC* appears, click **More info**, then **Run anyway**
 SW Pack walks you through five steps. Click a step at the top to go back to it.
 
 **1. Choose.** Choose the folder your assemblies are in. Pick assemblies in the
-list, or choose **Whole folder** to pack every assembly in it. Choose the zip
-format: **Flat** (for Onshape and similar) or **Pack and Go**.
+list, or choose **Whole folder** to pack every assembly in it.
 
 **2. Check.** SW Pack reads each assembly and looks up every file it uses, first
 in the folder with your assemblies. Nothing is written yet. Open a row to see
-what is in the zip and what is missing.
+what is in the zip and what is missing. The page title tells you the result,
+for example "1 of 2 assemblies miss files".
 
 **3. Find missing.** If parts are missing, click **Add folder** and add the
 folders they are in, for example a shared part library. SW Pack checks again
@@ -116,12 +116,13 @@ right away, remembers those folders for next time, and shows where SolidWorks
 last saved the missing files so you know what to look for.
 
 <p align="center">
-  <img src="docs/screenshots/check-dark.png" width="820" alt="Steps 2 and 3 in dark mode: a part library was added and one assembly still misses a part">
+  <img src="docs/screenshots/check-dark.png" width="820" alt="Step 3 in dark mode: a part library was added, one assembly still misses a part, and its details are open">
 </p>
 
-**4. Pack.** See where the zips will be saved and what each one is called,
-before anything is written. Choose another folder if you like, and rename a zip
-if you need to; each starts with the assembly's file name. Then press **Pack**.
+**4. Pack.** Before anything is written, choose the zip format, **Flat** (for
+Onshape and similar) or **Pack and Go**, see what each zip is called and where
+it will be saved. Rename a zip if you need to; each starts with the assembly's
+file name. Then press **Pack**.
 You see each file as it is added and how long is left. You can stop at any
 time; finished zips are kept.
 
@@ -147,7 +148,7 @@ found by reading every drawing in the search folders and keeping the ones that
 show the assembly or any of its parts.
 
 <p align="center">
-  <img src="docs/screenshots/pack-and-go-sv.png" width="820" alt="Pack and Go in Swedish: an assembly with its parts and two drawings">
+  <img src="docs/screenshots/pack-and-go-sv.png" width="820" alt="Step 4 in Swedish: Pack and Go chosen, the zip name and where to save">
 </p>
 
 ## Command line

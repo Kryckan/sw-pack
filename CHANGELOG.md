@@ -6,6 +6,8 @@ All notable changes to SW Pack. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-07
+
 ### Added
 
 - CONTRIBUTING.md, AGENTS.md and SECURITY.md, with issue forms and a pull
@@ -13,11 +15,26 @@ All notable changes to SW Pack. The format follows
 
 ### Changed
 
+- Clearer layout on every screen: each page title states the result or the
+  task, with one line on what to do next, and every section has the same
+  heading style.
+- The check page shows its result in the title ("1 of 2 assemblies miss
+  files") and scrolls as a whole, so an opened assembly is fully visible. The
+  number tiles are gone; the filter chips show the counts.
+- The zip format is chosen on the Pack page, as two cards with their
+  descriptions. Changing it checks again and keeps the zip names.
+  "Pack only complete assemblies" moved there too.
+- The welcome page shows all five steps.
 - Download files carry the version in their name, for example
   `SW-Pack-0.6.0-Windows-x64.exe`. The update check finds both the new and the
   old names.
 - The Flat format tip says it suits Onshape and other CAD programs that import
   a whole assembly as one zip.
+
+### Fixed
+
+- The Done page named Onshape after a Pack and Go, and did not count drawings
+  in the number of files.
 
 ## [0.5.0] - 2026-12-07
 
@@ -107,7 +124,8 @@ All notable changes to SW Pack. The format follows
 - Choosable destination folder.
 - Command line with `--root`, `--asm`, `--folder`, `--top-only`, `--out` and `--check`.
 
-[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Kryckan/sw-pack/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Kryckan/sw-pack/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Kryckan/sw-pack/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Kryckan/sw-pack/compare/v0.2.0...v0.3.0
