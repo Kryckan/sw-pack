@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes to SW Pack. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-07
+
+### Added
+
+- A new window built around four steps: Select, Check, Pack and Done, with a
+  short welcome page that explains the tool.
+- Previews of assemblies and parts, read from the picture SolidWorks saves in
+  each file.
+- Several search folders: add every folder where parts may be, instead of one
+  folder that holds everything.
+- Pack and Go format: keeps the folder structure and adds the drawings of the
+  assembly and its parts. The flat Onshape format is still the default.
+- Live progress while packing, with the current file, time left and a Stop
+  button. Finished zips are kept when you stop.
+- Languages: English, Swedish and German, chosen in the header. Each language is
+  a plain text file, and extra languages can be added without rebuilding.
+- Light and dark mode.
+- Downloads for macOS (Apple silicon and Intel), Windows (x64 and ARM64) and
+  Linux (.deb and AppImage).
+- App icon.
+- Command line: `--root` can be given more than once, and `--pack-and-go`
+  writes Pack and Go zips.
+
+### Changed
+
+- Bundled IBM Plex fonts (SIL Open Font License) replace the default fonts.
+- Every dependency is checked against a list of permissive licences on each
+  build, and `THIRD-PARTY-LICENSES.txt` ships with every download.
+- Dates use the `jiff` crate instead of `chrono`, which is no longer maintained.
+
+## [0.1.0] - 2026-12-07
+
+### Added
+
+- First version: finds every part and sub-assembly a SolidWorks assembly uses,
+  in a chosen folder and its subfolders, and writes one flat zip per assembly
+  for Onshape import.
+- Pack one assembly or every assembly in a folder, with timestamped run folders
+  and an `export_report.txt` that lists what worked and what did not.
+- Choosable destination folder.
+- Command line with `--root`, `--asm`, `--folder`, `--top-only`, `--out` and `--check`.
+
+[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Kryckan/sw-pack/releases/tag/v0.2.0
+[0.1.0]: https://github.com/Kryckan/sw-pack/commits/v0.2.0

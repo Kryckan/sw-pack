@@ -1,0 +1,1889 @@
+//! The window: Welcome → Select → Check → Pack → Done.
+//!
+//! Look: flat, square, IBM Plex type, neutral greys and one blue
+//! (in the spirit of the open Carbon design language; no branding).
+
+use crate::pack::{self, Event, Report, RunResult};
+use crate::i18n::{self, t, tf, tn};
+use crate::resolve;
+use crate::swfile;
+use eframe::egui::{
+    self, text::LayoutJob, Align2, Color32, ColorImage, CornerRadius, FontFamily, FontId, Margin, Pos2, Rect, Sense,
+    Stroke, StrokeKind, TextureHandle, Vec2,
+};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use std::time::{Instant, SystemTime};
+
+// ---------------------------------------------------------------- tokens
+
+/// Colours for one theme. Painted code reads them through `c()`.
+#[allow(non_snake_case)]
+struct Pal {
+    BG: Color32,
+    LAYER: Color32,
+    LAYER_HOVER: Color32,
+    LAYER_SELECTED: Color32,
+    BORDER: Color32,
+    BORDER_STRONG: Color32,
+    TEXT: Color32,
+    TEXT2: Color32,
+    TEXT_OFF: Color32,
+    BLUE: Color32,
+    BLUE_HOVER: Color32,
+    LINK: Color32,
+    HEADER: Color32,
+    SECONDARY: Color32,
+    SECONDARY_HOVER: Color32,
+    DISABLED: Color32,
+    GREEN: Color32,
+    RED: Color32,
+    TAB_HOVER: Color32,
+    SELECTION: Color32,
+    TAG_GREEN: (Color32, Color32),
+    TAG_RED: (Color32, Color32),
+    TAG_GRAY: (Color32, Color32),
+    TAG_BLUE: (Color32, Color32),
+}
+
+const LIGHT_PAL: Pal = Pal {
+    BG: Color32::from_rgb(0xf4, 0xf4, 0xf4),
+    LAYER: Color32::from_rgb(0xff, 0xff, 0xff),
+    LAYER_HOVER: Color32::from_rgb(0xe8, 0xe8, 0xe8),
+    LAYER_SELECTED: Color32::from_rgb(0xe0, 0xe0, 0xe0),
+    BORDER: Color32::from_rgb(0xe0, 0xe0, 0xe0),
+    BORDER_STRONG: Color32::from_rgb(0x8d, 0x8d, 0x8d),
+    TEXT: Color32::from_rgb(0x16, 0x16, 0x16),
+    TEXT2: Color32::from_rgb(0x52, 0x52, 0x52),
+    TEXT_OFF: Color32::from_rgb(0x8d, 0x8d, 0x8d),
+    BLUE: Color32::from_rgb(0x0f, 0x62, 0xfe),
+    BLUE_HOVER: Color32::from_rgb(0x00, 0x50, 0xe6),
+    LINK: Color32::from_rgb(0x0f, 0x62, 0xfe),
+    HEADER: Color32::from_rgb(0x16, 0x16, 0x16),
+    SECONDARY: Color32::from_rgb(0x39, 0x39, 0x39),
+    SECONDARY_HOVER: Color32::from_rgb(0x47, 0x47, 0x47),
+    DISABLED: Color32::from_rgb(0xc6, 0xc6, 0xc6),
+    GREEN: Color32::from_rgb(0x24, 0xa1, 0x48),
+    RED: Color32::from_rgb(0xda, 0x1e, 0x28),
+    TAB_HOVER: Color32::from_rgb(0xd1, 0xd1, 0xd1),
+    SELECTION: Color32::from_rgb(0xd0, 0xe2, 0xff),
+    TAG_GREEN: (Color32::from_rgb(0xa7, 0xf0, 0xba), Color32::from_rgb(0x0e, 0x60, 0x27)),
+    TAG_RED: (Color32::from_rgb(0xff, 0xd7, 0xd9), Color32::from_rgb(0xa2, 0x19, 0x1f)),
+    TAG_GRAY: (Color32::from_rgb(0xe0, 0xe0, 0xe0), Color32::from_rgb(0x16, 0x16, 0x16)),
+    TAG_BLUE: (Color32::from_rgb(0xd0, 0xe2, 0xff), Color32::from_rgb(0x00, 0x43, 0xce)),
+};
+
+const DARK_PAL: Pal = Pal {
+    BG: Color32::from_rgb(0x16, 0x16, 0x16),
+    LAYER: Color32::from_rgb(0x26, 0x26, 0x26),
+    LAYER_HOVER: Color32::from_rgb(0x33, 0x33, 0x33),
+    LAYER_SELECTED: Color32::from_rgb(0x39, 0x39, 0x39),
+    BORDER: Color32::from_rgb(0x39, 0x39, 0x39),
+    BORDER_STRONG: Color32::from_rgb(0x6f, 0x6f, 0x6f),
+    TEXT: Color32::from_rgb(0xf4, 0xf4, 0xf4),
+    TEXT2: Color32::from_rgb(0xc6, 0xc6, 0xc6),
+    TEXT_OFF: Color32::from_rgb(0x8d, 0x8d, 0x8d),
+    BLUE: Color32::from_rgb(0x0f, 0x62, 0xfe),
+    BLUE_HOVER: Color32::from_rgb(0x00, 0x50, 0xe6),
+    LINK: Color32::from_rgb(0x78, 0xa9, 0xff),
+    HEADER: Color32::from_rgb(0x16, 0x16, 0x16),
+    SECONDARY: Color32::from_rgb(0x6f, 0x6f, 0x6f),
+    SECONDARY_HOVER: Color32::from_rgb(0x5e, 0x5e, 0x5e),
+    DISABLED: Color32::from_rgb(0x52, 0x52, 0x52),
+    GREEN: Color32::from_rgb(0x42, 0xbe, 0x65),
+    RED: Color32::from_rgb(0xfa, 0x4d, 0x56),
+    TAB_HOVER: Color32::from_rgb(0x47, 0x47, 0x47),
+    SELECTION: Color32::from_rgb(0x00, 0x43, 0xce),
+    TAG_GREEN: (Color32::from_rgb(0x04, 0x43, 0x17), Color32::from_rgb(0xa7, 0xf0, 0xba)),
+    TAG_RED: (Color32::from_rgb(0x75, 0x0e, 0x13), Color32::from_rgb(0xff, 0xd7, 0xd9)),
+    TAG_GRAY: (Color32::from_rgb(0x39, 0x39, 0x39), Color32::from_rgb(0xf4, 0xf4, 0xf4)),
+    TAG_BLUE: (Color32::from_rgb(0x00, 0x2d, 0x9c), Color32::from_rgb(0xd0, 0xe2, 0xff)),
+};
+
+static DARK_ON: AtomicBool = AtomicBool::new(false);
+
+fn pal() -> &'static Pal {
+    if DARK_ON.load(Ordering::Relaxed) {
+        &DARK_PAL
+    } else {
+        &LIGHT_PAL
+    }
+}
+
+const PAD_X: i8 = 32;
+
+fn sans(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Proportional)
+}
+fn semi(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("semi".into()))
+}
+fn light(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("light".into()))
+}
+fn mono(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Monospace)
+}
+
+fn rt(text: impl Into<String>, font: FontId, color: Color32) -> egui::RichText {
+    egui::RichText::new(text).font(font).color(color)
+}
+
+// ---------------------------------------------------------------- start
+
+pub fn run() {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("SW Pack")
+            .with_inner_size([1200.0, 820.0])
+            .with_min_inner_size([980.0, 680.0])
+            .with_icon(app_icon()),
+        ..Default::default()
+    };
+    let r = eframe::run_native(
+        "SW Pack",
+        options,
+        Box::new(|cc| {
+            i18n::init(settings_file("lang").as_deref(), load_setting("language.txt").as_deref());
+            setup(&cc.egui_ctx);
+            Ok(Box::new(App::new()))
+        }),
+    );
+    if let Err(e) = r {
+        eprintln!("Could not open the window: {e}");
+    }
+}
+
+fn app_icon() -> Arc<egui::IconData> {
+    let png = include_bytes!("../packaging/icons/icon-256.png");
+    let icon = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .map(|i| {
+            let i = i.to_rgba8();
+            egui::IconData { width: i.width(), height: i.height(), rgba: i.into_raw() }
+        })
+        .unwrap_or_default();
+    Arc::new(icon)
+}
+
+fn setup(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let add = |f: &mut egui::FontDefinitions, name: &str, bytes: &'static [u8]| {
+        f.font_data.insert(name.into(), Arc::new(egui::FontData::from_static(bytes)));
+    };
+    add(&mut fonts, "plex", include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"));
+    add(&mut fonts, "plex-semi", include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"));
+    add(&mut fonts, "plex-light", include_bytes!("../assets/fonts/IBMPlexSans-Light.ttf"));
+    add(&mut fonts, "plex-mono", include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"));
+    let fallback: Vec<String> = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    fonts.families.get_mut(&FontFamily::Proportional).unwrap().insert(0, "plex".into());
+    fonts.families.get_mut(&FontFamily::Monospace).unwrap().insert(0, "plex-mono".into());
+    for (fam, font) in [("semi", "plex-semi"), ("light", "plex-light")] {
+        let mut v = vec![font.to_string()];
+        v.extend(fallback.iter().cloned());
+        fonts.families.insert(FontFamily::Name(fam.into()), v);
+    }
+    ctx.set_fonts(fonts);
+
+    for (theme, pal) in [(egui::Theme::Light, &LIGHT_PAL), (egui::Theme::Dark, &DARK_PAL)] {
+    ctx.style_mut_of(theme, |s| {
+        use egui::TextStyle;
+        s.text_styles.insert(TextStyle::Body, sans(14.0));
+        s.text_styles.insert(TextStyle::Button, sans(14.0));
+        s.text_styles.insert(TextStyle::Small, sans(12.0));
+        s.text_styles.insert(TextStyle::Heading, light(28.0));
+        s.text_styles.insert(TextStyle::Monospace, mono(12.0));
+        s.spacing.item_spacing = Vec2::new(8.0, 8.0);
+        s.spacing.interact_size.y = 32.0;
+        s.spacing.icon_width = 16.0;
+        s.spacing.icon_width_inner = 10.0;
+        let v = &mut s.visuals;
+        v.panel_fill = pal.BG;
+        v.window_fill = pal.LAYER;
+        v.extreme_bg_color = pal.LAYER;
+        v.override_text_color = Some(pal.TEXT);
+        v.selection.bg_fill = pal.SELECTION;
+        v.dark_mode = theme == egui::Theme::Dark;
+        v.window_stroke = Stroke::new(1.0, pal.BORDER);
+        v.faint_bg_color = pal.LAYER_HOVER;
+        v.selection.stroke = Stroke::new(1.0, pal.BLUE);
+        v.hyperlink_color = pal.LINK;
+        v.text_cursor.stroke = Stroke::new(1.5, pal.TEXT);
+        for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+            w.corner_radius = CornerRadius::ZERO;
+            w.expansion = 0.0;
+        }
+        v.widgets.inactive.bg_fill = pal.LAYER;
+        v.widgets.inactive.weak_bg_fill = pal.LAYER;
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, pal.TEXT);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.5, pal.TEXT);
+        v.widgets.hovered.bg_fill = pal.LAYER_HOVER;
+        v.widgets.hovered.weak_bg_fill = pal.LAYER_HOVER;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, pal.TEXT);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.5, pal.TEXT);
+        v.widgets.active.bg_fill = pal.LAYER_SELECTED;
+        v.widgets.active.weak_bg_fill = pal.LAYER_SELECTED;
+        v.widgets.active.bg_stroke = Stroke::new(1.0, pal.TEXT);
+        v.widgets.active.fg_stroke = Stroke::new(1.5, pal.TEXT);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, pal.BORDER);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, pal.TEXT);
+        v.window_corner_radius = CornerRadius::ZERO;
+        v.menu_corner_radius = CornerRadius::ZERO;
+        s.interaction.selectable_labels = false;
+    });
+    }
+    set_dark(ctx, load_setting("theme.txt").as_deref() == Some("dark"));
+}
+
+fn set_dark(ctx: &egui::Context, dark: bool) {
+    DARK_ON.store(dark, Ordering::Relaxed);
+    ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+}
+
+// ---------------------------------------------------------------- state
+
+#[derive(PartialEq, Clone, Copy)]
+enum Stage {
+    Welcome,
+    Select,
+    Checking,
+    Check,
+    Packing,
+    Done,
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Mode {
+    Pick,
+    Folder,
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Show {
+    All,
+    Problems,
+    Complete,
+}
+
+#[derive(Clone)]
+struct Asm {
+    path: PathBuf,
+    name: String,
+    dir: String,
+    modified: String,
+    bytes: u64,
+}
+
+enum Msg {
+    Listing { assemblies: Vec<Asm>, parts: usize },
+    Ev(Event),
+    Checked(RunResult),
+    Packed(RunResult, Option<String>),
+    Preview(PathBuf, Option<ColorImage>),
+}
+
+struct Progress {
+    n: usize,
+    total: usize,
+    name: String,
+    file_n: usize,
+    file_total: usize,
+    file_name: String,
+    file_from: String,
+    zip_bytes: u64,
+    done_bytes: u64,
+    total_bytes: u64,
+    finished: Vec<(String, usize, u64)>,
+    started: Instant,
+}
+
+impl Progress {
+    fn new(total: usize, total_bytes: u64) -> Progress {
+        Progress {
+            n: 0,
+            total,
+            name: String::new(),
+            file_n: 0,
+            file_total: 0,
+            file_name: String::new(),
+            file_from: String::new(),
+            zip_bytes: 0,
+            done_bytes: 0,
+            total_bytes,
+            finished: Vec::new(),
+            started: Instant::now(),
+        }
+    }
+}
+
+struct App {
+    stage: Stage,
+    show_welcome_again: bool,
+
+    roots: Vec<PathBuf>,
+    format: pack::Format,
+    assemblies: Vec<Asm>,
+    part_count: usize,
+    listing: bool,
+
+    mode: Mode,
+    selected: BTreeSet<PathBuf>,
+    focus: Option<PathBuf>,
+    filter: String,
+    batch_folder: Option<PathBuf>,
+    skip_sub: bool,
+
+    result: Option<RunResult>,
+    show: Show,
+    expanded: Option<PathBuf>,
+    dest: Option<PathBuf>,
+    only_complete: bool,
+
+    progress: Progress,
+    stop: Arc<AtomicBool>,
+    error: Option<String>,
+    log: Vec<String>,
+
+    previews: HashMap<PathBuf, Option<TextureHandle>>,
+    preview_pending: HashSet<PathBuf>,
+
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+}
+
+impl App {
+    fn new() -> App {
+        let (tx, rx) = channel();
+        let mut app = App {
+            stage: if load_setting("welcome_done.txt").is_some() { Stage::Select } else { Stage::Welcome },
+            show_welcome_again: false,
+            roots: Vec::new(),
+            format: if load_setting("format.txt").as_deref() == Some("pack_and_go") { pack::Format::PackAndGo } else { pack::Format::Onshape },
+            assemblies: Vec::new(),
+            part_count: 0,
+            listing: false,
+            mode: Mode::Pick,
+            selected: BTreeSet::new(),
+            focus: None,
+            filter: String::new(),
+            batch_folder: None,
+            skip_sub: true,
+            result: None,
+            show: Show::All,
+            expanded: None,
+            dest: load_setting("destination.txt").map(PathBuf::from).filter(|p| p.is_dir()),
+            only_complete: true,
+            progress: Progress::new(0, 0),
+            stop: Arc::new(AtomicBool::new(false)),
+            error: None,
+            log: Vec::new(),
+            previews: HashMap::new(),
+            preview_pending: HashSet::new(),
+            tx,
+            rx,
+        };
+        let saved = load_setting("search_folders.txt").or_else(|| load_setting("last_folder.txt")).unwrap_or_default();
+        let roots: Vec<PathBuf> = saved.lines().map(PathBuf::from).filter(|r| r.is_dir()).collect();
+        if !roots.is_empty() {
+            app.set_roots(roots);
+        }
+        app
+    }
+
+    fn set_roots(&mut self, roots: Vec<PathBuf>) {
+        let roots = resolve::top_folders(&roots);
+        save_setting("search_folders.txt", &roots.iter().map(|r| r.to_string_lossy().to_string()).collect::<Vec<_>>().join("\n"));
+        self.roots = roots.clone();
+        self.batch_folder = None;
+        self.selected.clear();
+        self.focus = None;
+        self.result = None;
+        self.assemblies.clear();
+        self.part_count = 0;
+        if roots.is_empty() {
+            self.listing = false;
+            return;
+        }
+        self.listing = true;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let mut parts = 0;
+            let mut list = Vec::new();
+            for root in &roots {
+                let skip = root.join(pack::EXPORT_DIR);
+                for e in walkdir::WalkDir::new(root)
+                    .into_iter()
+                    .filter_entry(|e| e.path() != skip && !(e.depth() > 0 && e.file_name().to_string_lossy().starts_with('.')))
+                    .filter_map(Result::ok)
+                    .filter(|e| e.file_type().is_file())
+                {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    let l = n.to_lowercase();
+                    if l.starts_with("~$") {
+                        continue;
+                    }
+                    if l.ends_with(".sldprt") {
+                        parts += 1;
+                    } else if l.ends_with(".sldasm") {
+                        let meta = e.metadata().ok();
+                        let modified = meta.as_ref().and_then(|m| m.modified().ok()).map(fmt_date).unwrap_or_default();
+                        let dir = e.path().parent().map(|d| pack::rel_to(&roots, d)).unwrap_or_default();
+                        list.push(Asm {
+                            path: e.path().to_path_buf(),
+                            name: n.rsplit_once('.').map(|x| x.0.to_string()).unwrap_or(n.clone()),
+                            dir,
+                            modified,
+                            bytes: meta.map(|m| m.len()).unwrap_or(0),
+                        });
+                    }
+                }
+            }
+            list.sort_by_key(|a| (a.dir.to_lowercase(), a.name.to_lowercase()));
+            let _ = tx.send(Msg::Listing { assemblies: list, parts });
+        });
+    }
+
+    fn batch_list(&self) -> Vec<PathBuf> {
+        match &self.batch_folder {
+            Some(f) => self.assemblies.iter().filter(|a| a.path.starts_with(f)).map(|a| a.path.clone()).collect(),
+            None => self.assemblies.iter().map(|a| a.path.clone()).collect(),
+        }
+    }
+
+    fn selection(&self) -> Vec<PathBuf> {
+        match self.mode {
+            Mode::Pick => self.selected.iter().cloned().collect(),
+            Mode::Folder => self.batch_list(),
+        }
+    }
+
+    fn start_check(&mut self) {
+        let roots = self.roots.clone();
+        let format = self.format;
+        let tops = self.selection();
+        if tops.is_empty() {
+            return;
+        }
+        let top_only = self.mode == Mode::Folder && self.skip_sub;
+        self.stage = Stage::Checking;
+        self.result = None;
+        self.expanded = None;
+        self.show = Show::All;
+        self.error = None;
+        self.log.clear();
+        self.progress = Progress::new(tops.len(), 0);
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let tx2 = tx.clone();
+            let res = pack::check(&roots, &tops, top_only, format, &mut |e| {
+                let _ = tx2.send(Msg::Ev(e));
+            });
+            let _ = tx.send(Msg::Checked(res));
+        });
+    }
+
+    fn to_pack(&self) -> Vec<&Report> {
+        match &self.result {
+            Some(r) => r.reports.iter().filter(|r| !self.only_complete || r.is_clean()).collect(),
+            None => Vec::new(),
+        }
+    }
+
+    fn start_pack(&mut self) {
+        let Some(mut res) = self.result.take() else { return };
+        let roots = self.roots.clone();
+        let format = self.format;
+        let total_bytes: u64 = res.reports.iter().filter(|r| !self.only_complete || r.is_clean()).map(|r| r.bytes).sum();
+        let total = res.reports.iter().filter(|r| !self.only_complete || r.is_clean()).count();
+        self.progress = Progress::new(total, total_bytes);
+        self.stage = Stage::Packing;
+        self.error = None;
+        self.stop = Arc::new(AtomicBool::new(false));
+        let stop = self.stop.clone();
+        let dest = self.dest.clone();
+        let only_complete = self.only_complete;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let tx2 = tx.clone();
+            let r = pack::write(&roots, &mut res, dest.as_deref(), only_complete, format, &stop, &mut |e| {
+                let _ = tx2.send(Msg::Ev(e));
+            });
+            let _ = tx.send(Msg::Packed(res, r.err().map(|e| e.to_string())));
+        });
+    }
+
+    fn want_preview(&mut self, p: &Path) {
+        if self.previews.contains_key(p) || self.preview_pending.contains(p) {
+            return;
+        }
+        self.preview_pending.insert(p.to_path_buf());
+        let tx = self.tx.clone();
+        let p = p.to_path_buf();
+        std::thread::spawn(move || {
+            let img = std::fs::read(&p).ok().and_then(|b| swfile::preview_png(&b)).and_then(|png| {
+                let i = image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()?.to_rgba8();
+                let size = [i.width() as usize, i.height() as usize];
+                Some(ColorImage::from_rgba_unmultiplied(size, i.as_raw()))
+            });
+            let _ = tx.send(Msg::Preview(p, img));
+        });
+    }
+
+    fn poll(&mut self, ctx: &egui::Context) {
+        while let Ok(m) = self.rx.try_recv() {
+            match m {
+                Msg::Listing { assemblies, parts } => {
+                    self.assemblies = assemblies;
+                    self.part_count = parts;
+                    self.listing = false;
+                }
+                Msg::Ev(Event::Log(l)) => {
+                    self.log.push(l);
+                    if self.log.len() > 3000 {
+                        self.log.drain(..1000);
+                    }
+                }
+                Msg::Ev(Event::Assembly { n, total, name }) => {
+                    let p = &mut self.progress;
+                    if self.stage == Stage::Packing && p.n > 0 {
+                        p.finished.push((p.name.clone(), p.file_total, p.zip_bytes));
+                        p.done_bytes += p.zip_bytes;
+                    }
+                    p.n = n;
+                    p.total = total;
+                    p.name = name;
+                    p.file_n = 0;
+                    p.file_total = 0;
+                    p.zip_bytes = 0;
+                }
+                Msg::Ev(Event::File { n, total, name, from, bytes }) => {
+                    let p = &mut self.progress;
+                    p.file_n = n;
+                    p.file_total = total;
+                    p.file_name = name;
+                    p.file_from = from;
+                    p.zip_bytes = bytes;
+                }
+                Msg::Checked(res) => {
+                    self.result = Some(res);
+                    self.stage = Stage::Check;
+                }
+                Msg::Packed(res, err) => {
+                    self.result = Some(res);
+                    self.error = err;
+                    self.stage = Stage::Done;
+                }
+                Msg::Preview(p, img) => {
+                    self.preview_pending.remove(&p);
+                    let tex = img.map(|i| ctx.load_texture(p.to_string_lossy(), i, egui::TextureOptions::LINEAR));
+                    self.previews.insert(p, tex);
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- widgets
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Primary,
+    Secondary,
+    Tertiary,
+    Ghost,
+}
+
+/// A flat, square button, text left-aligned, as tall as `h`.
+fn button(ui: &mut egui::Ui, text: &str, kind: Kind, width: f32, h: f32, enabled: bool) -> egui::Response {
+    let width = width.max(ui.painter().layout_no_wrap(text.to_string(), sans(14.0), Color32::WHITE).size().x + 48.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, h), if enabled { Sense::click() } else { Sense::hover() });
+    let hover = enabled && resp.hovered();
+    let (fill, fg, stroke) = match (kind, enabled) {
+        (_, false) if kind == Kind::Ghost || kind == Kind::Tertiary => (Color32::TRANSPARENT, pal().TEXT_OFF, if kind == Kind::Tertiary { Some(pal().DISABLED) } else { None }),
+        (_, false) => (pal().DISABLED, pal().TEXT_OFF, None),
+        (Kind::Primary, _) => (if hover { pal().BLUE_HOVER } else { pal().BLUE }, Color32::WHITE, None),
+        (Kind::Secondary, _) => (if hover { pal().SECONDARY_HOVER } else { pal().SECONDARY }, Color32::WHITE, None),
+        (Kind::Tertiary, _) => (if hover { pal().BLUE_HOVER } else { Color32::TRANSPARENT }, if hover { Color32::WHITE } else { pal().LINK }, Some(if hover { pal().BLUE_HOVER } else { pal().LINK })),
+        (Kind::Ghost, _) => (if hover { pal().LAYER_HOVER } else { Color32::TRANSPARENT }, pal().LINK, None),
+    };
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::ZERO, fill);
+    if let Some(s) = stroke {
+        p.rect_stroke(rect, CornerRadius::ZERO, Stroke::new(1.0, s), StrokeKind::Inside);
+    }
+    p.text(Pos2::new(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, text, sans(14.0), fg);
+    if resp.has_focus() {
+        p.rect_stroke(rect.shrink(2.0), CornerRadius::ZERO, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
+        p.rect_stroke(rect, CornerRadius::ZERO, Stroke::new(2.0, pal().BLUE), StrokeKind::Inside);
+    }
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
+}
+
+fn paint_tag(p: &egui::Painter, left_center: Pos2, text: &str, c: (Color32, Color32)) {
+    let g = p.layout_no_wrap(text.to_string(), sans(12.0), c.1);
+    let rect = Rect::from_min_size(Pos2::new(left_center.x, left_center.y - 12.0), Vec2::new(g.size().x + 16.0, 24.0));
+    p.rect_filled(rect, CornerRadius::same(12), c.0);
+    p.galley(Pos2::new(rect.left() + 8.0, rect.center().y - g.size().y / 2.0), g, c.1);
+}
+
+/// Single line, cut with … at `width`.
+fn paint_text(p: &egui::Painter, pos: Pos2, align: Align2, text: &str, font: FontId, color: Color32, width: f32) {
+    let mut job = LayoutJob::simple_singleline(text.to_string(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(10.0));
+    let g = p.layout_job(job);
+    let r = align.anchor_size(pos, g.size());
+    p.galley(r.min, g, color);
+}
+
+fn label(ui: &mut egui::Ui, text: &str) {
+    ui.label(rt(text, sans(12.0), pal().TEXT2));
+}
+
+fn checkbox(ui: &mut egui::Ui, on: &mut bool, text: &str) -> egui::Response {
+    ui.checkbox(on, rt(text, sans(14.0), pal().TEXT))
+}
+
+fn progress_bar(ui: &mut egui::Ui, frac: f32, h: f32, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::ZERO, pal().BORDER);
+    let mut r = rect;
+    r.set_width(rect.width() * frac.clamp(0.0, 1.0));
+    ui.painter().rect_filled(r, CornerRadius::ZERO, color);
+}
+
+fn tile(ui: &mut egui::Ui, w: f32, title: &str, value: &str, sub: &str, alert: bool) {
+    egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
+        ui.set_width(w - 32.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.label(rt(title, sans(12.0), pal().TEXT2));
+            ui.horizontal(|ui| {
+                ui.label(rt(value, light(32.0), if alert { pal().RED } else { pal().TEXT }));
+                if !sub.is_empty() {
+                    ui.label(rt(sub, sans(14.0), pal().TEXT2));
+                }
+            });
+        });
+    });
+}
+
+fn icon_check(p: &egui::Painter, c: Pos2, r: f32, fill: Color32) {
+    p.circle_filled(c, r, fill);
+    let s = r / 7.0;
+    p.line_segment([Pos2::new(c.x - 3.2 * s, c.y + 0.2 * s), Pos2::new(c.x - 1.1 * s, c.y + 2.3 * s)], Stroke::new(1.6, Color32::WHITE));
+    p.line_segment([Pos2::new(c.x - 1.1 * s, c.y + 2.3 * s), Pos2::new(c.x + 3.4 * s, c.y - 2.5 * s)], Stroke::new(1.6, Color32::WHITE));
+}
+
+fn icon_warn(p: &egui::Painter, c: Pos2, r: f32) {
+    p.circle_filled(c, r, pal().RED);
+    p.line_segment([Pos2::new(c.x, c.y - r * 0.45), Pos2::new(c.x, c.y + r * 0.1)], Stroke::new(1.8, Color32::WHITE));
+    p.circle_filled(Pos2::new(c.x, c.y + r * 0.45), 1.2, Color32::WHITE);
+}
+
+fn chevron(p: &egui::Painter, c: Pos2, open: bool) {
+    let s = Stroke::new(1.3, pal().TEXT);
+    if open {
+        p.line_segment([Pos2::new(c.x - 4.0, c.y - 2.0), Pos2::new(c.x, c.y + 2.0)], s);
+        p.line_segment([Pos2::new(c.x, c.y + 2.0), Pos2::new(c.x + 4.0, c.y - 2.0)], s);
+    } else {
+        p.line_segment([Pos2::new(c.x - 2.0, c.y - 4.0), Pos2::new(c.x + 2.0, c.y)], s);
+        p.line_segment([Pos2::new(c.x + 2.0, c.y), Pos2::new(c.x - 2.0, c.y + 4.0)], s);
+    }
+}
+
+fn fmt_bytes(b: u64) -> String {
+    let mb = b as f64 / 1_048_576.0;
+    if b < 1_048_576 {
+        format!("{} KB", b.div_ceil(1024))
+    } else if mb >= 1000.0 {
+        format!("{:.1} GB", mb / 1024.0)
+    } else if mb >= 10.0 {
+        format!("{mb:.0} MB")
+    } else {
+        format!("{mb:.1} MB")
+    }
+}
+
+fn fmt_date(t: SystemTime) -> String {
+    jiff::Timestamp::try_from(t).map(|ts| ts.to_zoned(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d").to_string()).unwrap_or_default()
+}
+
+fn fmt_secs(s: f64) -> String {
+    let s = s.max(0.0) as u64;
+    if s >= 60 {
+        tf("time.min_s", &[("m", &(s / 60)), ("s", &(s % 60))])
+    } else {
+        tf("time.s", &[("s", &s)])
+    }
+}
+
+
+// ---------------------------------------------------------------- frame
+
+impl eframe::App for App {
+    fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = root_ui.ctx().clone();
+        self.poll(&ctx);
+        if matches!(self.stage, Stage::Checking | Stage::Packing) || self.listing || !self.preview_pending.is_empty() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(60));
+        }
+
+        self.header(root_ui);
+        if self.stage != Stage::Welcome {
+            self.steps(root_ui);
+        }
+        self.footer(root_ui);
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(pal().BG).inner_margin(Margin { left: PAD_X, right: PAD_X, top: 24, bottom: 16 }))
+            .show(root_ui, |ui| match self.stage {
+                Stage::Welcome => self.welcome(ui),
+                Stage::Select => self.select(ui),
+                Stage::Checking => self.checking(ui),
+                Stage::Check => self.check(ui),
+                Stage::Packing => self.packing(ui),
+                Stage::Done => self.done(ui),
+            });
+    }
+}
+
+impl App {
+    fn header(&mut self, root: &mut egui::Ui) {
+        egui::Panel::top("header")
+            .exact_size(48.0)
+            .frame(egui::Frame::new().fill(pal().HEADER).inner_margin(Margin::symmetric(16, 0)).stroke(Stroke::new(1.0, Color32::from_rgb(0x39, 0x39, 0x39))))
+            .show(root, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.label(rt("SW Pack", semi(14.0), Color32::WHITE));
+                    ui.add_space(4.0);
+                    ui.label(rt(t("app.tagline"), sans(14.0), Color32::from_rgb(0xc6, 0xc6, 0xc6)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(rt(concat!("v", env!("CARGO_PKG_VERSION")), mono(12.0), Color32::from_rgb(0x8d, 0x8d, 0x8d)));
+                        ui.add_space(16.0);
+                        let busy = matches!(self.stage, Stage::Checking | Stage::Packing);
+                        if self.stage != Stage::Welcome && !busy {
+                            let r = ui.add(egui::Label::new(rt(t("header.about"), sans(14.0), Color32::from_rgb(0xc6, 0xc6, 0xc6))).sense(Sense::click()));
+                            if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                self.show_welcome_again = true;
+                                self.stage = Stage::Welcome;
+                            }
+                            ui.add_space(8.0);
+                        }
+                        self.header_settings(ui);
+                    });
+                });
+            });
+    }
+
+    /// Theme switch and language menu, on the dark header bar.
+    fn header_settings(&mut self, ui: &mut egui::Ui) {
+        let fg = Color32::from_rgb(0xc6, 0xc6, 0xc6);
+        let hover_bg = Color32::from_rgb(0x33, 0x33, 0x33);
+        let dark = DARK_ON.load(Ordering::Relaxed);
+
+        // language menu
+        let cur = i18n::current();
+        let langs = i18n::languages();
+        let name = langs.iter().find(|l| l.0 == cur).map(|l| l.1.clone()).unwrap_or_default();
+        ui.scope(|ui| {
+            let w = &mut ui.visuals_mut().widgets;
+            for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+                s.bg_stroke = Stroke::NONE;
+            }
+            w.inactive.weak_bg_fill = Color32::TRANSPARENT;
+            w.hovered.weak_bg_fill = hover_bg;
+            w.active.weak_bg_fill = hover_bg;
+            w.open.weak_bg_fill = hover_bg;
+            ui.spacing_mut().button_padding = Vec2::new(12.0, 14.0);
+            let r = ui.menu_button(rt(name, sans(14.0), fg), |ui| {
+                ui.set_min_width(160.0);
+                for (code, lname) in &langs {
+                    if ui.selectable_label(*code == cur, rt(lname, sans(14.0), pal().TEXT)).clicked() {
+                        i18n::set(code);
+                        save_setting("language.txt", code);
+                        ui.close();
+                    }
+                }
+            });
+            r.response.on_hover_text(t("header.language"));
+        });
+
+        // light / dark switch
+        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::click());
+        let p = ui.painter();
+        if resp.hovered() {
+            p.rect_filled(rect, CornerRadius::ZERO, hover_bg);
+        }
+        let ctr = rect.center();
+        if dark {
+            // sun: click for light
+            p.circle_filled(ctr, 4.5, fg);
+            for i in 0..8 {
+                let a = i as f32 * std::f32::consts::FRAC_PI_4;
+                let d = Vec2::new(a.cos(), a.sin());
+                p.line_segment([ctr + d * 7.0, ctr + d * 9.5], Stroke::new(1.5, fg));
+            }
+        } else {
+            // moon: click for dark
+            p.circle_filled(ctr, 7.5, fg);
+            p.circle_filled(ctr + Vec2::new(4.0, -3.0), 6.5, pal().HEADER);
+            if resp.hovered() {
+                p.circle_filled(ctr + Vec2::new(4.0, -3.0), 6.5, hover_bg);
+            }
+        }
+        let tip = if dark { t("header.to_light") } else { t("header.to_dark") };
+        if resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            set_dark(ui.ctx(), !dark);
+            save_setting("theme.txt", if dark { "light" } else { "dark" });
+        }
+    }
+
+    fn steps(&mut self, root: &mut egui::Ui) {
+        let active = match self.stage {
+            Stage::Welcome | Stage::Select => 1,
+            Stage::Checking | Stage::Check => 2,
+            Stage::Packing => 3,
+            Stage::Done => 5,
+        };
+        egui::Panel::top("steps")
+            .exact_size(72.0)
+            .frame(egui::Frame::new().fill(pal().LAYER).inner_margin(Margin { left: PAD_X, right: PAD_X, top: 14, bottom: 10 }))
+            .show(root, |ui| {
+                let names: Vec<(String, String)> = ["select", "check", "pack", "done"].iter().map(|k| (t(&format!("steps.{k}")), t(&format!("steps.{k}.sub")))).collect();
+                let w = (ui.available_width() - 3.0 * 16.0) / 4.0;
+                let top = ui.max_rect().top();
+                let p = ui.painter().clone();
+                for (i, (n, d)) in names.iter().enumerate() {
+                    let i = i + 1;
+                    let x = ui.max_rect().left() + (i - 1) as f32 * (w + 16.0);
+                    let (line, tc, font) = if i < active {
+                        (pal().BLUE, pal().TEXT, sans(14.0))
+                    } else if i == active {
+                        (pal().BLUE, pal().TEXT, semi(14.0))
+                    } else {
+                        (pal().BORDER_STRONG, pal().TEXT2, sans(14.0))
+                    };
+                    p.line_segment([Pos2::new(x, top), Pos2::new(x + w, top)], Stroke::new(2.0, line));
+                    let c = Pos2::new(x + 8.0, top + 18.0);
+                    if i < active {
+                        icon_check(&p, c, 7.0, pal().BLUE);
+                    } else if i == active {
+                        p.circle_stroke(c, 7.0, Stroke::new(1.5, pal().BLUE));
+                        p.circle_filled(c, 3.5, pal().BLUE);
+                    } else {
+                        p.circle_stroke(c, 7.0, Stroke::new(1.0, pal().TEXT2));
+                    }
+                    p.text(Pos2::new(x + 24.0, top + 10.0), Align2::LEFT_TOP, format!("{i}. {n}"), font, tc);
+                    p.text(Pos2::new(x + 24.0, top + 30.0), Align2::LEFT_TOP, d, sans(12.0), pal().TEXT2);
+                }
+            });
+        let _ = root;
+    }
+
+    fn footer(&mut self, root: &mut egui::Ui) {
+        egui::Panel::bottom("footer")
+            .exact_size(64.0)
+            .frame(egui::Frame::new().fill(pal().LAYER).inner_margin(Margin { left: PAD_X, right: 0, top: 0, bottom: 0 }).stroke(Stroke::new(1.0, pal().BORDER)))
+            .show(root, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 1.0;
+                    match self.stage {
+                        Stage::Welcome => self.footer_welcome(ui),
+                        Stage::Select => self.footer_select(ui),
+                        Stage::Checking => {
+                            ui.label(rt(t("checking.footer"), sans(14.0), pal().TEXT2));
+                        }
+                        Stage::Check => self.footer_check(ui),
+                        Stage::Packing => self.footer_packing(ui),
+                        Stage::Done => self.footer_done(ui),
+                    }
+                });
+            });
+    }
+
+    // ------------------------------------------------------------ 0 welcome
+
+    fn welcome(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.add_space(32.0);
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.label(rt(t("welcome.kicker"), sans(14.0), pal().TEXT2));
+            ui.scope(|ui| {
+                ui.set_max_width(780.0);
+                ui.label(rt(t("welcome.title"), light(40.0), pal().TEXT));
+                ui.add_space(8.0);
+                ui.label(rt(
+                    t("welcome.body"),
+                    sans(16.0),
+                    pal().TEXT2,
+                ));
+            });
+            ui.add_space(32.0);
+            let steps: Vec<(String, String)> = (1..=4).map(|i| (t(&format!("welcome.{i}.title")), t(&format!("welcome.{i}.text")))).collect();
+            let w = (ui.available_width() - 3.0 * 16.0) / 4.0;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                for (i, (title, d)) in steps.iter().enumerate() {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 200.0), Sense::hover());
+                    let p = ui.painter();
+                    p.rect_filled(rect, CornerRadius::ZERO, pal().LAYER);
+                    p.line_segment([rect.left_top(), rect.right_top()], Stroke::new(2.0, pal().BLUE));
+                    p.text(rect.left_top() + Vec2::new(24.0, 24.0), Align2::LEFT_TOP, format!("0{}", i + 1), mono(12.0), pal().TEXT2);
+                    p.text(rect.left_top() + Vec2::new(24.0, 48.0), Align2::LEFT_TOP, title, sans(20.0), pal().TEXT);
+                    let g = p.layout(d.to_string(), sans(14.0), pal().TEXT2, w - 48.0);
+                    p.galley(rect.left_top() + Vec2::new(24.0, 86.0), g, pal().TEXT2);
+                }
+            });
+        });
+    }
+
+    fn footer_welcome(&mut self, ui: &mut egui::Ui) {
+        ui.label(rt(t("welcome.footer"), sans(14.0), pal().TEXT2));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if button(ui, &t("welcome.start"), Kind::Primary, 220.0, 64.0, true).clicked() {
+                save_setting("welcome_done.txt", "1");
+                self.stage = if self.result.is_some() && self.show_welcome_again { Stage::Check } else { Stage::Select };
+                if self.result.is_none() {
+                    self.stage = Stage::Select;
+                }
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ 1 select
+
+    fn select(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.label(rt(t("select.title"), light(28.0), pal().TEXT));
+        ui.add_space(4.0);
+        ui.label(rt(if self.format == pack::Format::PackAndGo { t("select.subtitle_pg") } else { t("select.subtitle") }, sans(14.0), pal().TEXT2));
+        ui.add_space(24.0);
+
+        // Search folders
+        ui.horizontal(|ui| {
+            label(ui, &t("select.root_label"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let info = if self.listing {
+                    t("select.looking")
+                } else if !self.roots.is_empty() {
+                    tf("select.counts", &[("parts", &self.part_count), ("assemblies", &self.assemblies.len())])
+                } else {
+                    String::new()
+                };
+                ui.add_space(160.0);
+                ui.label(rt(info, sans(12.0), pal().TEXT2));
+            });
+        });
+        ui.add_space(8.0);
+        let mut remove: Option<usize> = None;
+        let mut add = false;
+        for i in 0..self.roots.len().max(1) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let w = ui.available_width() - 160.0;
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
+                ui.painter().rect_filled(rect, CornerRadius::ZERO, pal().LAYER);
+                ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER_STRONG));
+                let tp = Pos2::new(rect.left() + 16.0, rect.center().y);
+                match self.roots.get(i) {
+                    Some(r) => {
+                        paint_text(ui.painter(), tp, Align2::LEFT_CENTER, &r.display().to_string(), sans(14.0), pal().TEXT, w - 72.0);
+                        let xr = Rect::from_center_size(Pos2::new(rect.right() - 20.0, rect.center().y), Vec2::splat(32.0));
+                        let resp = ui.interact(xr, ui.make_persistent_id(("remove-folder", i)), Sense::click());
+                        let p = ui.painter();
+                        if resp.hovered() {
+                            p.rect_filled(xr, CornerRadius::ZERO, pal().LAYER_HOVER);
+                        }
+                        let s = Stroke::new(1.3, pal().TEXT2);
+                        let c = xr.center();
+                        p.line_segment([c + Vec2::new(-4.5, -4.5), c + Vec2::new(4.5, 4.5)], s);
+                        p.line_segment([c + Vec2::new(-4.5, 4.5), c + Vec2::new(4.5, -4.5)], s);
+                        if resp.on_hover_text(t("select.remove")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            remove = Some(i);
+                        }
+                    }
+                    None => paint_text(ui.painter(), tp, Align2::LEFT_CENTER, &t("select.no_folder"), sans(14.0), pal().TEXT_OFF, w - 32.0),
+                }
+                if i == 0 {
+                    ui.add_space(16.0);
+                    let kind = if self.roots.is_empty() { Kind::Primary } else { Kind::Tertiary };
+                    if button(ui, &t("select.add_folder"), kind, 144.0, 40.0, true).clicked() {
+                        add = true;
+                    }
+                }
+            });
+            ui.add_space(1.0);
+        }
+        if let Some(i) = remove {
+            let mut r = self.roots.clone();
+            r.remove(i);
+            self.set_roots(r);
+        }
+        if add {
+            if let Some(ds) = rfd::FileDialog::new().set_title(t("select.root_dialog")).pick_folders() {
+                let mut r = self.roots.clone();
+                r.extend(ds);
+                self.set_roots(r);
+            }
+        }
+        ui.add_space(23.0);
+        if self.roots.is_empty() {
+            ui.label(rt(t("select.start_hint"), sans(14.0), pal().TEXT2));
+            return;
+        }
+        let root = self.roots[0].clone();
+
+        // Tabs
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (m, tab) in [(Mode::Pick, t("select.tab_pick")), (Mode::Folder, t("select.tab_folder"))] {
+                let on = self.mode == m;
+                let g = ui.painter().layout_no_wrap(tab, if on { semi(14.0) } else { sans(14.0) }, pal().TEXT);
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 32.0, 48.0), Sense::click());
+                let p = ui.painter();
+                p.rect_filled(rect, CornerRadius::ZERO, if on { pal().LAYER } else if resp.hovered() { pal().TAB_HOVER } else { pal().BORDER });
+                if on {
+                    p.line_segment([rect.left_top() + Vec2::new(0.0, 1.0), rect.right_top() + Vec2::new(0.0, 1.0)], Stroke::new(2.0, pal().BLUE));
+                }
+                p.galley(Pos2::new(rect.left() + 16.0, rect.center().y - g.size().y / 2.0), g, if on { pal().TEXT } else { pal().TEXT2 });
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    self.mode = m;
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                for (f, key) in [(pack::Format::PackAndGo, "pack_and_go"), (pack::Format::Onshape, "onshape")] {
+                    let on = self.format == f;
+                    let g = ui.painter().layout_no_wrap(t(&format!("format.{key}")), sans(12.0), pal().TEXT);
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 24.0, 28.0), Sense::click());
+                    let col = if on { pal().TAG_BLUE } else { pal().TAG_GRAY };
+                    ui.painter().rect_filled(rect, CornerRadius::same(14), if resp.hovered() && !on { pal().TAB_HOVER } else { col.0 });
+                    ui.painter().galley(Pos2::new(rect.left() + 12.0, rect.center().y - g.size().y / 2.0), g, col.1);
+                    let resp = resp.on_hover_text(t(&format!("format.{key}_tip"))).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if resp.clicked() && !on {
+                        self.format = f;
+                        self.result = None;
+                        save_setting("format.txt", key);
+                    }
+                }
+                ui.label(rt(t("select.format"), sans(14.0), pal().TEXT2));
+            });
+        });
+
+        let panel_w = 360.0;
+        let list_w = ui.available_width() - panel_w - 16.0;
+        let h = ui.available_height();
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            ui.allocate_ui_with_layout(Vec2::new(list_w, h), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width(list_w);
+                match self.mode {
+                    Mode::Pick => self.pick_list(ui, &root),
+                    Mode::Folder => self.folder_panel(ui, &root),
+                }
+            });
+            ui.allocate_ui_with_layout(Vec2::new(panel_w, h - 24.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width(panel_w);
+                self.preview_panel(ui, &root);
+            });
+        });
+    }
+
+    fn pick_list(&mut self, ui: &mut egui::Ui, root: &Path) {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        // toolbar: search + select all/none
+        egui::Frame::new().fill(pal().LAYER).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let (r, _) = ui.allocate_exact_size(Vec2::new(16.0 + 16.0, 48.0), Sense::hover());
+                let c = Pos2::new(r.left() + 22.0, r.center().y - 1.0);
+                ui.painter().circle_stroke(c, 5.0, Stroke::new(1.3, pal().TEXT));
+                ui.painter().line_segment([c + Vec2::new(3.8, 3.8), c + Vec2::new(8.0, 8.0)], Stroke::new(1.3, pal().TEXT));
+                ui.add_space(8.0);
+                let w = ui.available_width() - 180.0;
+                ui.add_sized(
+                    [w, 48.0],
+                    egui::TextEdit::singleline(&mut self.filter)
+                        .hint_text(rt(t("select.search_hint"), sans(14.0), pal().TEXT_OFF))
+                        .font(sans(14.0))
+                        .frame(egui::Frame::NONE)
+                        .align(Align2::LEFT_CENTER),
+                );
+                let n = self.selected.len();
+                if button(ui, &if n > 0 { t("select.clear") } else { String::new() }, Kind::Ghost, 180.0, 48.0, n > 0).clicked() {
+                    self.selected.clear();
+                }
+            });
+            let r = ui.min_rect();
+            ui.painter().line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, pal().BORDER_STRONG));
+        });
+
+        let f = self.filter.to_lowercase();
+        let shown: Vec<Asm> = self
+            .assemblies
+            .iter()
+            .filter(|a| f.is_empty() || a.name.to_lowercase().contains(&f) || a.dir.to_lowercase().contains(&f))
+            .cloned()
+            .collect();
+
+        // header row
+        let w = ui.available_width();
+        let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
+        let p = ui.painter();
+        p.rect_filled(hr, CornerRadius::ZERO, pal().BORDER);
+        let cols = [hr.left() + 48.0, hr.right() - 220.0, hr.right() - 104.0];
+        p.text(Pos2::new(cols[0], hr.center().y), Align2::LEFT_CENTER, t("col.assembly"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(cols[1], hr.center().y), Align2::LEFT_CENTER, t("col.modified"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(hr.right() - 16.0, hr.center().y), Align2::RIGHT_CENTER, t("col.size"), semi(14.0), pal().TEXT);
+        let all_on = !shown.is_empty() && shown.iter().all(|a| self.selected.contains(&a.path));
+        let cb = Rect::from_center_size(Pos2::new(hr.left() + 24.0, hr.center().y), Vec2::splat(16.0));
+        let cbr = ui.interact(cb.expand(8.0), ui.scope_id().with("all"), Sense::click());
+        paint_checkbox(ui.painter(), cb, all_on);
+        if cbr.on_hover_text(t("select.select_all")).clicked() {
+            if all_on {
+                for a in &shown {
+                    self.selected.remove(&a.path);
+                }
+            } else {
+                for a in &shown {
+                    self.selected.insert(a.path.clone());
+                }
+            }
+        }
+
+        let list_h = ui.available_height() - 24.0;
+        egui::ScrollArea::vertical().id_salt("asmlist").max_height(list_h).auto_shrink([false, false]).show_rows(ui, 56.0, shown.len(), |ui, range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for a in &shown[range] {
+                let w = ui.available_width();
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::click());
+                let on = self.selected.contains(&a.path);
+                let focus = self.focus.as_ref() == Some(&a.path);
+                let p = ui.painter();
+                p.rect_filled(rect, CornerRadius::ZERO, if focus { pal().LAYER_SELECTED } else if resp.hovered() { pal().LAYER_HOVER } else { pal().LAYER });
+                p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER));
+                if focus {
+                    p.line_segment([rect.left_top(), rect.left_bottom()], Stroke::new(3.0, pal().BLUE));
+                }
+                let cb = Rect::from_center_size(Pos2::new(rect.left() + 24.0, rect.center().y), Vec2::splat(16.0));
+                paint_checkbox(p, cb, on);
+                let cols = [rect.left() + 48.0, rect.right() - 220.0];
+                paint_text(p, Pos2::new(cols[0], rect.top() + 10.0), Align2::LEFT_TOP, &a.name, sans(14.0), pal().TEXT, cols[1] - cols[0] - 16.0);
+                paint_text(p, Pos2::new(cols[0], rect.top() + 30.0), Align2::LEFT_TOP, &a.dir, sans(12.0), pal().TEXT2, cols[1] - cols[0] - 16.0);
+                p.text(Pos2::new(cols[1], rect.center().y), Align2::LEFT_CENTER, &a.modified, mono(12.0), pal().TEXT2);
+                p.text(Pos2::new(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, fmt_bytes(a.bytes), mono(12.0), pal().TEXT2);
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                if resp.clicked() {
+                    let pointer_on_box = resp.interact_pointer_pos().map(|p| p.x < rect.left() + 48.0).unwrap_or(false);
+                    if pointer_on_box || ui.input(|i| i.modifiers.command) {
+                        if on {
+                            self.selected.remove(&a.path);
+                        } else {
+                            self.selected.insert(a.path.clone());
+                        }
+                    } else {
+                        self.selected.clear();
+                        self.selected.insert(a.path.clone());
+                    }
+                    self.focus = Some(a.path.clone());
+                }
+            }
+        });
+        ui.add_space(8.0);
+        let _ = root;
+        ui.label(rt(
+            tf("select.shown", &[("shown", &shown.len()), ("total", &self.assemblies.len())]),
+            sans(12.0),
+            pal().TEXT2,
+        ));
+    }
+
+    fn folder_panel(&mut self, ui: &mut egui::Ui, root: &Path) {
+        egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(24)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+            label(ui, &t("folder.label"));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let f = self.batch_folder.clone().unwrap_or_else(|| root.to_path_buf());
+                let shown = match &self.batch_folder {
+                    None => t("folder.whole"),
+                    Some(b) => pack::rel_to(&self.roots, b),
+                };
+                let w = ui.available_width() - 160.0;
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
+                ui.painter().rect_filled(rect, CornerRadius::ZERO, pal().BG);
+                ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER_STRONG));
+                paint_text(ui.painter(), Pos2::new(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, &shown, sans(14.0), pal().TEXT, w - 32.0);
+                ui.add_space(16.0);
+                if button(ui, &t("select.choose_folder"), Kind::Tertiary, 144.0, 40.0, true).clicked() {
+                    if let Some(d) = rfd::FileDialog::new().set_title(t("folder.label")).set_directory(&f).pick_folder() {
+                        if self.roots.iter().any(|r| d.starts_with(r)) {
+                            self.batch_folder = Some(d);
+                        } else {
+                            self.error = Some(t("folder.outside_root"));
+                        }
+                    }
+                }
+            });
+            if let Some(e) = &self.error {
+                ui.label(rt(e, sans(12.0), pal().RED));
+            }
+            ui.add_space(16.0);
+            let n = self.batch_list().len();
+            ui.label(rt(tn("folder.count", n, &[]), light(32.0), pal().TEXT));
+            ui.label(rt(t("folder.count_sub"), sans(14.0), pal().TEXT2));
+            ui.add_space(16.0);
+            checkbox(ui, &mut self.skip_sub, &t("folder.skip_sub"));
+            ui.label(rt(t("folder.skip_sub_help"), sans(12.0), pal().TEXT2));
+        });
+    }
+
+    fn preview_panel(&mut self, ui: &mut egui::Ui, root: &Path) {
+        let focus = match self.mode {
+            Mode::Pick => self.focus.clone().or_else(|| self.selected.iter().next().cloned()),
+            Mode::Folder => None,
+        };
+        egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.set_min_height(ui.available_height());
+            ui.spacing_mut().item_spacing.y = 4.0;
+            label(ui, &t("preview.label"));
+            ui.add_space(4.0);
+            let w = ui.available_width();
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * 0.75), Sense::hover());
+            ui.painter().rect_filled(rect, CornerRadius::ZERO, pal().BG);
+            match &focus {
+                Some(p) => {
+                    self.want_preview(p);
+                    match self.previews.get(p) {
+                        Some(Some(t)) => {
+                            ui.painter().image(t.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                        }
+                        Some(None) => {
+                            ui.painter().text(rect.center(), Align2::CENTER_CENTER, t("preview.none"), sans(12.0), pal().TEXT2);
+                        }
+                        None => {
+                            ui.painter().text(rect.center(), Align2::CENTER_CENTER, t("preview.loading"), sans(12.0), pal().TEXT2);
+                        }
+                    }
+                    ui.add_space(12.0);
+                    if let Some(a) = self.assemblies.iter().find(|a| &a.path == p) {
+                        ui.label(rt(&a.name, semi(16.0), pal().TEXT));
+                        ui.label(rt(&a.dir, sans(12.0), pal().TEXT2));
+                        ui.add_space(8.0);
+                        ui.label(rt(tf("preview.modified", &[("date", &a.modified), ("size", &fmt_bytes(a.bytes))]), mono(12.0), pal().TEXT2));
+                    }
+                    ui.add_space(16.0);
+                    let n = self.selected.len();
+                    if n > 1 {
+                        ui.label(rt(tn("preview.selected", n, &[]), sans(12.0), pal().TEXT2));
+                    }
+                }
+                None => {
+                    let hint = if self.mode == Mode::Folder { t("preview.folder_hint") } else { t("preview.pick_hint") };
+                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, hint, sans(12.0), pal().TEXT2);
+                }
+            }
+            let _ = root;
+        });
+    }
+
+    fn footer_select(&mut self, ui: &mut egui::Ui) {
+        let n = self.selection().len();
+        let msg = match (!self.roots.is_empty(), n) {
+            (false, _) => t("select.footer.no_root"),
+            (true, 0) => t("select.footer.none"),
+            (true, n) => tn("select.footer.n", n, &[]),
+        };
+        ui.label(rt(msg, sans(14.0), if n > 0 { pal().TEXT } else { pal().TEXT2 }));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if button(ui, &t("select.check_button"), Kind::Primary, 220.0, 64.0, n > 0 && !self.listing).clicked() {
+                self.start_check();
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ 2 check
+
+    fn checking(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.label(rt(t("checking.title"), light(28.0), pal().TEXT));
+        ui.add_space(4.0);
+        ui.label(rt(t("checking.subtitle"), sans(14.0), pal().TEXT2));
+        ui.add_space(24.0);
+        let p = &self.progress;
+        egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.horizontal(|ui| {
+                ui.label(rt(t("checking.assemblies"), sans(14.0), pal().TEXT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(rt(if p.n == 0 { t("checking.searching") } else { tf("progress.of", &[("n", &p.n), ("total", &p.total)]) }, sans(14.0), pal().TEXT));
+                });
+            });
+            progress_bar(ui, if p.total > 0 { p.n.saturating_sub(1) as f32 / p.total as f32 } else { 0.0 }, 8.0, pal().BLUE);
+            ui.label(rt(if p.name.is_empty() { String::new() } else { tf("checking.reading", &[("name", &p.name)]) }, sans(12.0), pal().TEXT2));
+        });
+        ui.add_space(16.0);
+        self.log_box(ui);
+    }
+
+    fn log_box(&self, ui: &mut egui::Ui) {
+        egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            label(ui, &t("log.label"));
+            egui::ScrollArea::vertical().id_salt("log").stick_to_bottom(true).auto_shrink([false, false]).max_height(ui.available_height() - 8.0).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let start = self.log.len().saturating_sub(400);
+                for l in &self.log[start..] {
+                    ui.label(rt(l, mono(12.0), pal().TEXT2));
+                }
+            });
+        });
+    }
+
+    fn check(&mut self, ui: &mut egui::Ui) {
+        let Some(res) = &self.result else { return };
+        let roots = self.roots.clone();
+        let total = res.reports.len();
+        let ok = res.ok_count();
+        let bad = total - ok;
+        let files: usize = self.to_pack().iter().map(|r| r.included.len() + r.drawings.len()).sum();
+        let bytes: u64 = self.to_pack().iter().map(|r| r.bytes).sum();
+
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.label(rt(t("check.title"), light(28.0), pal().TEXT));
+        ui.add_space(4.0);
+        let sub = if res.skipped_sub.is_empty() {
+            t("check.subtitle")
+        } else {
+            tn("check.subtitle_skipped", res.skipped_sub.len(), &[])
+        };
+        ui.label(rt(sub, sans(14.0), pal().TEXT2));
+        ui.add_space(24.0);
+
+        let w = (ui.available_width() - 3.0) / 4.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 1.0;
+            tile(ui, w, &t("tile.assemblies"), &total.to_string(), "", false);
+            tile(ui, w, &t("tile.complete"), &ok.to_string(), "", false);
+            tile(ui, w, &t("tile.missing"), &bad.to_string(), &tn("tile.missing_unit", bad, &[]), bad > 0);
+            tile(ui, w, &t("tile.to_zip"), &files.to_string(), &tf("tile.to_zip_unit", &[("size", &fmt_bytes(bytes))]), false);
+        });
+        ui.add_space(24.0);
+
+        // filter bar
+        egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(rt(t("check.show"), sans(14.0), pal().TEXT2));
+                ui.add_space(8.0);
+                for (s, chip) in [(Show::All, tf("filter.all", &[("n", &total)])), (Show::Problems, tf("filter.problems", &[("n", &bad)])), (Show::Complete, tf("filter.complete", &[("n", &ok)]))] {
+                    let on = self.show == s;
+                    let g = ui.painter().layout_no_wrap(chip, sans(12.0), pal().TEXT);
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 16.0, 24.0), Sense::click());
+                    let col = if on { pal().TAG_BLUE } else { pal().TAG_GRAY };
+                    ui.painter().rect_filled(rect, CornerRadius::same(12), if resp.hovered() && !on { pal().TAB_HOVER } else { col.0 });
+                    ui.painter().galley(Pos2::new(rect.left() + 8.0, rect.center().y - g.size().y / 2.0), g, col.1);
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        self.show = s;
+                    }
+                }
+            });
+        });
+
+        let w = ui.available_width();
+        let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
+        let p = ui.painter();
+        p.rect_filled(hr, CornerRadius::ZERO, pal().BORDER);
+        let c_files = hr.right() - 340.0;
+        let c_size = hr.right() - 260.0;
+        let c_status = hr.right() - 180.0;
+        p.text(Pos2::new(hr.left() + 40.0, hr.center().y), Align2::LEFT_CENTER, t("col.assembly"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(c_files, hr.center().y), Align2::LEFT_CENTER, t("col.files"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(c_size, hr.center().y), Align2::LEFT_CENTER, t("col.size"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(c_status, hr.center().y), Align2::LEFT_CENTER, t("col.status"), semi(14.0), pal().TEXT);
+
+        let rows: Vec<usize> = res
+            .reports
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| match self.show {
+                Show::All => true,
+                Show::Problems => !r.is_clean(),
+                Show::Complete => r.is_clean(),
+            })
+            .map(|(i, _)| i)
+            .collect();
+
+        let mut toggle: Option<PathBuf> = None;
+        let mut wanted: Vec<PathBuf> = Vec::new();
+        egui::ScrollArea::vertical().id_salt("checklist").auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for i in rows {
+                let r = &res.reports[i];
+                let open = self.expanded.as_ref() == Some(&r.top);
+                let w = ui.available_width();
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::click());
+                let p = ui.painter();
+                p.rect_filled(rect, CornerRadius::ZERO, if open { pal().LAYER_SELECTED } else if resp.hovered() { pal().LAYER_HOVER } else { pal().LAYER });
+                if !open {
+                    p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER));
+                }
+                chevron(p, Pos2::new(rect.left() + 20.0, rect.center().y), open);
+                let name = r.top.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                let dir = r.top.parent().map(|d| pack::rel_to(&roots, d)).unwrap_or_default();
+                paint_text(p, Pos2::new(rect.left() + 40.0, rect.top() + 10.0), Align2::LEFT_TOP, &name, sans(14.0), pal().TEXT, c_files - rect.left() - 56.0);
+                paint_text(p, Pos2::new(rect.left() + 40.0, rect.top() + 30.0), Align2::LEFT_TOP, &dir, sans(12.0), pal().TEXT2, c_files - rect.left() - 56.0);
+                p.text(Pos2::new(c_files, rect.center().y), Align2::LEFT_CENTER, (r.included.len() + r.drawings.len()).to_string(), mono(12.0), pal().TEXT);
+                p.text(Pos2::new(c_size, rect.center().y), Align2::LEFT_CENTER, fmt_bytes(r.bytes), mono(12.0), pal().TEXT);
+                let (tag_t, c) = status_tag(r);
+                paint_tag(p, Pos2::new(c_status, rect.center().y), &tag_t, c);
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    toggle = Some(r.top.clone());
+                }
+                if open {
+                    wanted.push(r.top.clone());
+                    egui::Frame::new().fill(pal().LAYER_SELECTED).inner_margin(Margin { left: 40, right: 16, top: 0, bottom: 16 }).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        self.details(ui, r, &roots, &mut wanted);
+                    });
+                    let lr = ui.min_rect();
+                    ui.painter().line_segment([Pos2::new(lr.left(), ui.cursor().top()), Pos2::new(lr.right(), ui.cursor().top())], Stroke::new(1.0, pal().BORDER));
+                }
+            }
+        });
+        if let Some(t) = toggle {
+            self.expanded = if self.expanded.as_ref() == Some(&t) { None } else { Some(t) };
+        }
+        for w in wanted {
+            self.want_preview(&w);
+        }
+    }
+
+    fn details(&self, ui: &mut egui::Ui, r: &Report, roots: &[PathBuf], wanted: &mut Vec<PathBuf>) {
+        ui.spacing_mut().item_spacing = Vec2::new(16.0, 8.0);
+        ui.horizontal_top(|ui| {
+            // picture
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(288.0, 216.0), Sense::hover());
+            ui.painter().rect_filled(rect, CornerRadius::ZERO, pal().LAYER);
+            match self.previews.get(&r.top) {
+                Some(Some(t)) => {
+                    ui.painter().image(t.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                }
+                Some(None) => {
+                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, t("details.no_preview"), sans(12.0), pal().TEXT2);
+                }
+                None => {
+                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, t("details.loading"), sans(12.0), pal().TEXT2);
+                }
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.label(rt(
+                    tf(
+                        "details.summary",
+                        &[
+                            ("parts", &tn("details.parts", r.part_count(), &[])),
+                            ("subs", &tn("details.subs", r.sub_count(), &[])),
+                            ("size", &fmt_bytes(r.bytes)),
+                        ],
+                    ) + &if r.drawings.is_empty() { String::new() } else { format!(" · {}", tn("details.drawings", r.drawings.len(), &[])) },
+                    sans(14.0),
+                    pal().TEXT,
+                ));
+                if r.is_clean() && r.guessed.is_empty() {
+                    ui.label(rt(t("details.all_found"), sans(14.0), pal().TEXT2));
+                }
+                if !r.missing.is_empty() {
+                    notification(ui, pal().RED, &t("details.missing_title"), |ui| {
+                        let mut groups: Vec<(String, usize)> = Vec::new();
+                        for (saved, _) in &r.missing {
+                            let dir = saved.rfind(['\\', '/']).map(|i| saved[..i].to_string()).unwrap_or_else(|| t("details.no_folder"));
+                            match groups.iter_mut().find(|g| g.0 == dir) {
+                                Some(g) => g.1 += 1,
+                                None => groups.push((dir, 1)),
+                            }
+                        }
+                        groups.sort_by(|a, b| b.1.cmp(&a.1));
+                        for (dir, n) in groups.iter().take(6) {
+                            ui.horizontal(|ui| {
+                                let w = ui.available_width() - 90.0;
+                                let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 18.0), Sense::hover());
+                                paint_text(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, dir, mono(12.0), pal().TEXT, w);
+                                ui.label(rt(tn("details.files", *n, &[]), sans(12.0), pal().TEXT));
+                            });
+                        }
+                        if groups.len() > 6 {
+                            ui.label(rt(tf("details.more_folders", &[("n", &(groups.len() - 6))]), sans(12.0), pal().TEXT2));
+                        } else {
+                            ui.label(rt(t("details.copy_hint"), sans(12.0), pal().TEXT2));
+                        }
+                    });
+                }
+                if !r.ambiguous.is_empty() {
+                    notification(ui, Color32::from_rgb(0xf1, 0xc2, 0x1b), &t("details.same_name_title"), |ui| {
+                        for (saved, used, _) in r.ambiguous.iter().take(3) {
+                            let n = saved.rsplit(['\\', '/']).next().unwrap_or(saved);
+                            ui.label(rt(tf("details.same_name_used", &[("name", &n), ("path", &pack::rel_to(roots, used))]), sans(12.0), pal().TEXT));
+                        }
+                    });
+                }
+                if !r.guessed.is_empty() {
+                    notification(ui, pal().BLUE, &t("details.old_title"), |ui| {
+                        ui.label(rt(t("details.old_text"), sans(12.0), pal().TEXT));
+                    });
+                }
+                for w in &r.warnings {
+                    ui.label(rt(w, sans(12.0), pal().TEXT2));
+                }
+            });
+        });
+        // part pictures
+        let parts: Vec<&PathBuf> = r.included.iter().skip(1).take(8).collect();
+        if !parts.is_empty() {
+            ui.add_space(8.0);
+            label(ui, &tf("details.in_zip", &[("n", &(r.included.len() + r.drawings.len()))]));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                for p in parts {
+                    wanted.push(p.clone());
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(128.0, 120.0), Sense::hover());
+                    let img = Rect::from_min_size(rect.min, Vec2::new(128.0, 96.0));
+                    ui.painter().rect_filled(img, CornerRadius::ZERO, pal().LAYER);
+                    if let Some(Some(t)) = self.previews.get(p) {
+                        ui.painter().image(t.id(), img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                    }
+                    let n = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                    paint_text(ui.painter(), Pos2::new(rect.left(), rect.bottom() - 2.0), Align2::LEFT_BOTTOM, &n, sans(12.0), pal().TEXT2, 128.0);
+                    resp.on_hover_text(pack::rel_to(roots, p));
+                }
+                if r.included.len() > 9 {
+                    ui.label(rt(tf("details.more", &[("n", &(r.included.len() - 9))]), sans(12.0), pal().TEXT2));
+                }
+            });
+        }
+    }
+
+    fn footer_check(&mut self, ui: &mut egui::Ui) {
+        let root = self.roots.first().cloned().unwrap_or_default();
+        checkbox(ui, &mut self.only_complete, &t("check.only_complete"));
+        ui.add_space(24.0);
+        let dest = self.dest.clone().unwrap_or_else(|| pack::default_dest(&self.roots));
+        ui.label(rt(t("check.save_to"), sans(14.0), pal().TEXT2));
+        ui.add_space(8.0);
+        let w = (ui.available_width() - 560.0).max(120.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 20.0), Sense::hover());
+        paint_text(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, &dest.display().to_string(), sans(14.0), pal().TEXT, w);
+        ui.add_space(8.0);
+        let r = ui.add(egui::Label::new(rt(t("check.change"), sans(14.0), pal().LINK)).sense(Sense::click()));
+        if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            let start = if dest.is_dir() { dest.clone() } else { root.clone() };
+            if let Some(d) = rfd::FileDialog::new().set_title(t("check.dest_dialog")).set_directory(&start).pick_folder() {
+                save_setting("destination.txt", &d.to_string_lossy());
+                self.dest = Some(d);
+            }
+        }
+        if self.dest.is_some() {
+            ui.add_space(8.0);
+            let r = ui.add(egui::Label::new(rt(t("check.default"), sans(14.0), pal().LINK)).sense(Sense::click()));
+            if r.on_hover_text(t("check.default_tip")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                save_setting("destination.txt", "");
+                self.dest = None;
+            }
+        }
+        let n = self.to_pack().len();
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let label_t = if n == 0 { t("check.pack_none") } else { tn("check.pack", n, &[]) };
+            if button(ui, &label_t, Kind::Primary, 220.0, 64.0, n > 0).clicked() {
+                self.start_pack();
+            }
+            if button(ui, &t("common.back"), Kind::Secondary, 160.0, 64.0, true).clicked() {
+                self.stage = Stage::Select;
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ 3 pack
+
+    fn packing(&mut self, ui: &mut egui::Ui) {
+        let p = &self.progress;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.label(rt(t("pack.title"), light(28.0), pal().TEXT));
+        ui.add_space(4.0);
+        let dest = self.dest.clone().unwrap_or_else(|| pack::default_dest(&self.roots));
+        ui.label(rt(tf("pack.subtitle", &[("path", &dest.display())]), sans(14.0), pal().TEXT2));
+        ui.add_space(24.0);
+
+        let done = p.done_bytes + p.zip_bytes;
+        let frac = if p.total_bytes > 0 { done as f32 / p.total_bytes as f32 } else { 0.0 };
+        let el = p.started.elapsed().as_secs_f64();
+        let left = if frac > 0.03 && el > 2.0 { format!(" {}", tf("pack.left", &[("time", &fmt_secs(el / frac as f64 - el))])) } else { String::new() };
+        egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.horizontal(|ui| {
+                ui.label(rt(t("pack.all"), sans(14.0), pal().TEXT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(rt(format!("{}{left}", tf("progress.of", &[("n", &p.n.saturating_sub(1)), ("total", &p.total)])), sans(14.0), pal().TEXT));
+                });
+            });
+            progress_bar(ui, frac, 8.0, pal().BLUE);
+            ui.add_space(16.0);
+            ui.horizontal(|ui| {
+                ui.label(rt(&p.name, semi(14.0), pal().TEXT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(rt(tf("pack.zip_files", &[("n", &p.file_n), ("total", &p.file_total), ("size", &fmt_bytes(p.zip_bytes))]), mono(12.0), pal().TEXT2));
+                });
+            });
+            progress_bar(ui, if p.file_total > 0 { p.file_n as f32 / p.file_total as f32 } else { 0.0 }, 8.0, pal().TEXT);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label(rt(t("pack.adding"), sans(12.0), pal().TEXT2));
+                ui.label(rt(&p.file_name, mono(12.0), pal().TEXT));
+                if !p.file_from.is_empty() {
+                    ui.label(rt(tf("pack.from", &[("dir", &p.file_from)]), sans(12.0), pal().TEXT2));
+                }
+            });
+        });
+        ui.add_space(16.0);
+
+        let w = ui.available_width();
+        let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
+        ui.painter().rect_filled(hr, CornerRadius::ZERO, pal().BORDER);
+        ui.painter().text(Pos2::new(hr.left() + 40.0, hr.center().y), Align2::LEFT_CENTER, t("col.finished"), semi(14.0), pal().TEXT);
+        ui.painter().text(Pos2::new(hr.right() - 140.0, hr.center().y), Align2::LEFT_CENTER, t("col.files"), semi(14.0), pal().TEXT);
+        ui.painter().text(Pos2::new(hr.right() - 16.0, hr.center().y), Align2::RIGHT_CENTER, t("col.size"), semi(14.0), pal().TEXT);
+        egui::ScrollArea::vertical().id_salt("finished").stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (name, files, bytes) in &p.finished {
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::hover());
+                let pa = ui.painter();
+                pa.rect_filled(rect, CornerRadius::ZERO, pal().LAYER);
+                pa.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER));
+                icon_check(pa, Pos2::new(rect.left() + 20.0, rect.center().y), 7.0, pal().GREEN);
+                pa.text(Pos2::new(rect.left() + 40.0, rect.center().y), Align2::LEFT_CENTER, name, sans(14.0), pal().TEXT);
+                pa.text(Pos2::new(rect.right() - 140.0, rect.center().y), Align2::LEFT_CENTER, files.to_string(), mono(12.0), pal().TEXT2);
+                pa.text(Pos2::new(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, fmt_bytes(*bytes), mono(12.0), pal().TEXT2);
+            }
+        });
+    }
+
+    fn footer_packing(&mut self, ui: &mut egui::Ui) {
+        let stopping = self.stop.load(Ordering::Relaxed);
+        ui.label(rt(
+            if stopping { t("pack.stopping") } else { t("pack.footer") },
+            sans(14.0),
+            pal().TEXT2,
+        ));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if button(ui, &t("pack.stop"), Kind::Secondary, 160.0, 64.0, !stopping).clicked() {
+                self.stop.store(true, Ordering::Relaxed);
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ 4 done
+
+    fn done(&mut self, ui: &mut egui::Ui) {
+        let Some(res) = &self.result else { return };
+        let packed: Vec<&Report> = res.reports.iter().filter(|r| r.zip_path.as_os_str().len() > 0).collect();
+        let not_packed = res.reports.len() - packed.len();
+        let files: usize = packed.iter().map(|r| r.included.len()).sum();
+        let bytes: u64 = packed.iter().map(|r| r.bytes).sum();
+        let secs = self.progress.started.elapsed().as_secs_f64();
+
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let (ok_col, title) = if let Some(e) = &self.error {
+            (pal().RED, tf("done.failed", &[("error", e)]))
+        } else if res.stopped {
+            (Color32::from_rgb(0xf1, 0xc2, 0x1b), tn("done.stopped", packed.len(), &[]))
+        } else {
+            (pal().GREEN, tn("done.ready", packed.len(), &[]))
+        };
+        let banner = egui::Frame::new().fill(pal().LAYER).inner_margin(Margin { left: 16, right: 16, top: 16, bottom: 16 }).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                let (ir, _) = ui.allocate_exact_size(Vec2::new(24.0, 40.0), Sense::hover());
+                if self.error.is_some() || res.stopped {
+                    icon_warn(ui.painter(), Pos2::new(ir.center().x, ir.top() + 20.0), 10.0);
+                } else {
+                    icon_check(ui.painter(), Pos2::new(ir.center().x, ir.top() + 20.0), 10.0, pal().GREEN);
+                }
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.label(rt(title, light(28.0), pal().TEXT));
+                    let mut msg = tf("done.summary", &[("files", &tn("details.files", files, &[])), ("size", &fmt_bytes(bytes)), ("time", &fmt_secs(secs))]);
+                    if not_packed > 0 {
+                        msg += &format!(" {}", tn("done.not_packed", not_packed, &[]));
+                    }
+                    ui.label(rt(msg, sans(14.0), pal().TEXT2));
+                });
+            });
+        });
+        let br = banner.response.rect;
+        ui.painter().line_segment([br.left_top() + Vec2::new(1.5, 0.0), br.left_bottom() + Vec2::new(1.5, 0.0)], Stroke::new(3.0, ok_col));
+        ui.add_space(16.0);
+        ui.spacing_mut().item_spacing.x = 16.0;
+        ui.columns(2, |cols| {
+            let ui = &mut cols[0];
+            egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.set_min_height(240.0);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                ui.label(rt(t("done.saved_in"), semi(16.0), pal().TEXT));
+                if let Some(d) = &res.run_dir {
+                    ui.label(rt(d.display().to_string(), mono(12.0), pal().TEXT));
+                }
+                let mut list = String::new();
+                for r in packed.iter().take(4) {
+                    list += &format!("{}\n", r.zip_path.file_name().unwrap_or_default().to_string_lossy());
+                }
+                if packed.len() > 4 {
+                    list += &format!("{}\n", tf("done.more_zips", &[("n", &(packed.len() - 4))]));
+                }
+                list += "export_report.txt";
+                ui.label(rt(list, mono(12.0), pal().TEXT2));
+                ui.label(rt(t("done.report_text"), sans(14.0), pal().TEXT2));
+            });
+            let ui = &mut cols[1];
+            egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.set_min_height(240.0);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                if not_packed > 0 {
+                    ui.label(rt(tf("done.other", &[("n", &not_packed)]), semi(16.0), pal().TEXT));
+                    let top_dir = top_missing_folder(res);
+                    let msg = match top_dir {
+                        Some(d) => tf("done.top_dir", &[("dir", &d)]),
+                        None => t("done.add_missing"),
+                    };
+                    ui.label(rt(msg, sans(14.0), pal().TEXT2));
+                    ui.add_space(8.0);
+                }
+                ui.label(rt(t("done.before"), semi(16.0), pal().TEXT));
+                ui.label(rt(
+                    if self.format == pack::Format::PackAndGo { t("done.pack_and_go_text") } else { t("done.before_text") },
+                    sans(14.0),
+                    pal().TEXT2,
+                ));
+            });
+        });
+    }
+
+    fn footer_done(&mut self, ui: &mut egui::Ui) {
+        let r = ui.add(egui::Label::new(rt(t("done.again"), sans(14.0), pal().LINK)).sense(Sense::click()));
+        if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            self.result = None;
+            self.stage = Stage::Select;
+        }
+        let (dir, rep) = match &self.result {
+            Some(r) => (r.run_dir.clone(), r.report_path.clone()),
+            None => (None, None),
+        };
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if button(ui, &t("done.open_folder"), Kind::Primary, 220.0, 64.0, dir.is_some()).clicked() {
+                if let Some(d) = &dir {
+                    open_path(d);
+                }
+            }
+            if button(ui, &t("done.open_report"), Kind::Secondary, 180.0, 64.0, rep.is_some()).clicked() {
+                if let Some(r) = &rep {
+                    open_path(r);
+                }
+            }
+        });
+    }
+}
+
+fn status_tag(r: &Report) -> (String, (Color32, Color32)) {
+    if !r.missing.is_empty() {
+        (tn("status.missing", r.missing.len(), &[]), pal().TAG_RED)
+    } else if !r.unreadable.is_empty() {
+        (t("status.unreadable"), pal().TAG_RED)
+    } else if !r.name_clashes.is_empty() {
+        (t("status.clash"), pal().TAG_RED)
+    } else if !r.ambiguous.is_empty() {
+        (t("status.same_name"), pal().TAG_RED)
+    } else if !r.guessed.is_empty() {
+        (t("status.old"), pal().TAG_BLUE)
+    } else {
+        (t("status.complete"), pal().TAG_GREEN)
+    }
+}
+
+fn top_missing_folder(res: &RunResult) -> Option<String> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for r in &res.reports {
+        for (saved, _) in &r.missing {
+            let parts: Vec<&str> = saved.split(['\\', '/']).collect();
+            if parts.len() > 2 {
+                *counts.entry(parts[..parts.len().min(4) - 1].join("\\")).or_default() += 1;
+            }
+        }
+    }
+    counts.into_iter().max_by_key(|c| c.1).map(|c| c.0)
+}
+
+fn notification(ui: &mut egui::Ui, accent: Color32, title: &str, body: impl FnOnce(&mut egui::Ui)) {
+    let r = egui::Frame::new().fill(pal().LAYER).inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 12 }).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.label(rt(title, semi(14.0), pal().TEXT));
+        body(ui);
+    });
+    let rect = r.response.rect;
+    ui.painter().line_segment([rect.left_top() + Vec2::new(1.5, 0.0), rect.left_bottom() + Vec2::new(1.5, 0.0)], Stroke::new(3.0, accent));
+}
+
+fn paint_checkbox(p: &egui::Painter, r: Rect, on: bool) {
+    if on {
+        p.rect_filled(r, CornerRadius::same(1), pal().TEXT);
+        p.line_segment([Pos2::new(r.left() + 3.5, r.center().y), Pos2::new(r.left() + 6.5, r.bottom() - 4.0)], Stroke::new(1.6, pal().LAYER));
+        p.line_segment([Pos2::new(r.left() + 6.5, r.bottom() - 4.0), Pos2::new(r.right() - 3.0, r.top() + 4.0)], Stroke::new(1.6, pal().LAYER));
+    } else {
+        p.rect_stroke(r, CornerRadius::same(1), Stroke::new(1.0, pal().TEXT), StrokeKind::Inside);
+    }
+}
+
+fn open_path(p: &Path) {
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(p).spawn();
+    #[cfg(windows)]
+    let _ = std::process::Command::new("explorer").arg(p).spawn();
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(p).spawn();
+}
+
+fn settings_file(name: &str) -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
+    } else {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))
+    }?;
+    Some(base.join("SW Pack").join(name))
+}
+
+fn load_setting(name: &str) -> Option<String> {
+    let s = std::fs::read_to_string(settings_file(name)?).ok()?;
+    let s = s.trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+fn save_setting(name: &str, value: &str) {
+    if let Some(f) = settings_file(name) {
+        let _ = f.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(f, value.as_bytes());
+    }
+}

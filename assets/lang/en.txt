@@ -1,0 +1,194 @@
+# SW Pack interface text: English (the reference language).
+#
+# Format: one "key = text" per line. Lines starting with # are comments.
+# {name} is filled in by the program; keep it as it is.
+# Keys ending in .one are used for exactly 1, keys ending in .other for any other number.
+# To add a language, copy this file to <code>.txt (for example fr.txt), change
+# language.name and translate the text after each "=".
+
+language.name = English
+
+app.tagline = SolidWorks to Onshape
+header.about = About
+header.language = Language
+header.to_dark = Switch to dark mode
+header.to_light = Switch to light mode
+
+steps.select = Select
+steps.select.sub = Folder and assemblies
+steps.check = Check
+steps.check.sub = Find every part
+steps.pack = Pack
+steps.pack.sub = Write the zips
+steps.done = Done
+steps.done.sub = Zips and report
+
+welcome.kicker = Welcome to SW Pack
+welcome.title = Move SolidWorks assemblies into Onshape, with every part included.
+welcome.body = Onshape imports a SolidWorks assembly from one zip that holds the assembly and all its parts. SW Pack finds those parts for you, wherever they are in a folder, and packs one zip per assembly. SolidWorks does not need to be installed, and your files are only read, never changed.
+welcome.1.title = Select
+welcome.1.text = Choose the folder that holds your assemblies and parts, then pick assemblies or a whole folder.
+welcome.2.title = Check
+welcome.2.text = SW Pack finds every part each assembly uses and shows what is missing. Nothing is written yet.
+welcome.3.title = Pack
+welcome.3.text = Choose where to save. Each assembly becomes one flat zip, named as Onshape expects.
+welcome.4.title = Import
+welcome.4.text = In Onshape, use Import and pick a zip. The report lists what worked and what did not.
+welcome.footer = Your SolidWorks files are only read. Zips are written to a folder you choose.
+welcome.start = Get started
+
+select.title = Select what to pack
+select.subtitle = Each selected assembly becomes one flat zip with every part and sub-assembly it uses.
+select.subtitle_pg = Each selected assembly becomes one zip with every part, sub-assembly and drawing it uses, in their own folders.
+select.root_label = Search folders: where your assemblies and their parts are. Add several if the files are spread out.
+select.looking = Looking for files…
+select.counts = Parts: {parts} · Assemblies: {assemblies}
+select.no_folder = No folder added
+select.add_folder = Add folder
+select.remove = Remove
+select.choose_folder = Choose folder
+select.root_dialog = Folder to search
+select.start_hint = Start by adding a folder. SW Pack lists every assembly in it and its subfolders, and looks for parts in every search folder.
+select.tab_pick = Pick assemblies
+select.tab_folder = Whole folder
+select.format = Zip format
+select.search_hint = Search by name or folder
+select.clear = Clear selection
+select.select_all = Select all shown
+select.shown = {shown} of {total} shown. Click a row to select it, tick boxes to select several.
+select.footer.no_root = Add a search folder to begin.
+select.footer.none = Select at least one assembly.
+select.footer.n.one = {n} assembly selected
+select.footer.n.other = {n} assemblies selected
+select.check_button = Check references
+
+format.onshape = Onshape
+format.onshape_tip = One flat zip per assembly, every file at the top, named as Onshape expects.
+format.pack_and_go = Pack and Go
+format.pack_and_go_tip = Keeps the folders and adds the drawings of the assembly and its parts, for opening in SolidWorks on another computer.
+
+col.assembly = Assembly
+col.modified = Modified
+col.size = Size
+col.files = Files
+col.status = Status
+col.finished = Finished
+
+folder.label = Folder with assemblies
+folder.whole = All search folders
+folder.outside_root = Choose a folder inside one of the search folders.
+folder.count.one = {n} assembly
+folder.count.other = {n} assemblies
+folder.count_sub = in this folder and its subfolders. Each gets its own zip.
+folder.skip_sub = Skip sub-assemblies
+folder.skip_sub_help = Assemblies that are used inside another assembly in this folder are already in that zip, so they get no zip of their own.
+
+preview.label = Preview
+preview.none = No preview saved in this file
+preview.loading = Loading preview…
+preview.modified = Modified {date}  ·  {size}
+preview.selected.one = 1 assembly selected.
+preview.selected.other = {n} assemblies selected. The preview shows the last one you clicked.
+preview.folder_hint = Pick a single assembly to see its preview.
+preview.pick_hint = Click an assembly to see its preview.
+
+checking.title = Checking references
+checking.subtitle = Reading each assembly and looking up the files it uses. Nothing is written yet.
+checking.footer = Reading files. Nothing is written in this step.
+checking.assemblies = Assemblies
+checking.searching = Searching the folder…
+checking.reading = Reading {name}
+progress.of = {n} of {total}
+log.label = Activity
+
+check.title = Check references
+check.subtitle = Every part each assembly uses, looked up in the search folders. Nothing has been written yet.
+check.subtitle_skipped.one = Every part each assembly uses, looked up in the search folders. {n} sub-assembly was left out because it is inside another zip. Nothing has been written yet.
+check.subtitle_skipped.other = Every part each assembly uses, looked up in the search folders. {n} sub-assemblies were left out because they are inside another zip. Nothing has been written yet.
+tile.assemblies = Assemblies
+tile.complete = Complete
+tile.missing = Missing parts
+tile.missing_unit.one = assembly
+tile.missing_unit.other = assemblies
+tile.to_zip = To zip
+tile.to_zip_unit = files · {size}
+check.show = Show
+filter.all = All {n}
+filter.problems = Missing parts {n}
+filter.complete = Complete {n}
+check.only_complete = Pack only complete assemblies
+check.save_to = Save to
+check.change = Change
+check.default = Default
+check.default_tip = Use the export folder in the first search folder
+check.dest_dialog = Save zips in
+check.pack_none = Nothing to pack
+check.pack.one = Pack {n} zip
+check.pack.other = Pack {n} zips
+common.back = Back
+
+details.no_preview = No preview saved
+details.loading = Loading…
+details.summary = {parts} and {subs} · {size}
+details.parts.one = {n} part
+details.parts.other = {n} parts
+details.subs.one = {n} sub-assembly
+details.subs.other = {n} sub-assemblies
+details.drawings.one = {n} drawing
+details.drawings.other = {n} drawings
+details.all_found = All referenced files were found.
+details.missing_title = Not found in the search folders
+details.no_folder = (no folder)
+details.files.one = {n} file
+details.files.other = {n} files
+details.more_folders = and {n} more folders. The report lists every file.
+details.copy_hint = Add these folders as search folders, or copy them into one, and check again. The report lists every file.
+details.same_name_title = Several files have the same name
+details.same_name_used = {name}: used {path}
+details.old_title = Older file format
+details.old_text = References were found by searching the file's text. Check the zip in Onshape.
+details.in_zip = In this zip ({n} files)
+details.more = + {n} more
+
+status.missing.one = {n} part missing
+status.missing.other = {n} parts missing
+status.unreadable = Could not read
+status.clash = Name clash
+status.same_name = Same-name files
+status.old = Complete, older format
+status.complete = Complete
+
+pack.title = Packing
+pack.subtitle = Writing zips to a new folder in {path}
+pack.left = · about {time} left
+pack.all = All zips
+pack.zip_files = {n} of {total} files · {size}
+pack.adding = Adding
+pack.from = from {dir}
+pack.stopping = Stopping after the current file…
+pack.footer = Files kept only in the cloud are downloaded first. Finished zips stay if you stop.
+pack.stop = Stop
+
+time.min_s = {m} min {s} s
+time.s = {s} s
+
+done.failed = Packing failed: {error}
+done.stopped.one = Stopped. {n} zip written
+done.stopped.other = Stopped. {n} zips written
+done.ready.one = {n} zip ready
+done.ready.other = {n} zips ready
+done.summary = {files}, {size}, in {time}.
+done.not_packed.one = {n} assembly was not packed.
+done.not_packed.other = {n} assemblies were not packed.
+done.saved_in = Saved in
+done.more_zips = … {n} more zips
+done.report_text = The report lists what worked, what did not, and every missing file grouped by the folder it was saved in.
+done.other = To pack the other {n}
+done.top_dir = Most missing parts were saved in {dir}. Add that folder as a search folder, then check again.
+done.add_missing = Add the folders with the missing files as search folders, then check again.
+done.before = Before importing
+done.before_text = Onshape asks that each top assembly is saved in SolidWorks with lightweight components resolved and Rebuild on Save marked for all configurations. Keep each zip's name.
+done.pack_and_go_text = Unzip and open the top assembly in SolidWorks. The folders are kept, so parts and drawings are found where they were.
+done.again = Pack something else
+done.open_folder = Open export folder
+done.open_report = Open report

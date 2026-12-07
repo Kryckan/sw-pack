@@ -1,0 +1,59 @@
+[package]
+name = "sw-pack"
+version = "0.2.0"
+edition = "2021"
+description = "Pack SolidWorks assemblies with every part they use into zips, for Onshape import or Pack and Go"
+license = "MIT"
+repository = "https://github.com/Kryckan/sw-pack"
+readme = "README.md"
+keywords = ["solidworks", "onshape", "cad", "zip"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "sw-pack"
+path = "src/main.rs"
+
+[features]
+default = ["gui"]
+gui = ["dep:eframe", "dep:rfd"]
+
+[dependencies]
+eframe = { version = "0.38", optional = true, default-features = false, features = ["glow", "x11", "wayland"] }
+rfd = { version = "0.18", optional = true }
+walkdir = "2"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+flate2 = "1"
+regex = "1"
+unicode-normalization = "0.1"
+jiff = "0.2"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[package.metadata.deb]
+name = "sw-pack"
+maintainer = "SW Pack contributors"
+copyright = "SW Pack contributors"
+license-file = ["LICENSE", "0"]
+extended-description = """\
+Packs SolidWorks assemblies with every part and sub-assembly they use into \
+zips: flat zips for Onshape import, or Pack and Go zips that keep folders and \
+include drawings. SolidWorks does not need to be installed."""
+section = "graphics"
+priority = "optional"
+depends = "$auto, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0"
+recommends = "xdg-desktop-portal"
+assets = [
+    ["target/release/sw-pack", "usr/bin/", "755"],
+    ["packaging/linux/sw-pack.desktop", "usr/share/applications/", "644"],
+    ["packaging/icons/icon-256.png", "usr/share/icons/hicolor/256x256/apps/sw-pack.png", "644"],
+    ["packaging/icons/icon-512.png", "usr/share/icons/hicolor/512x512/apps/sw-pack.png", "644"],
+    ["THIRD-PARTY-LICENSES.txt", "usr/share/doc/sw-pack/", "644"],
+    ["assets/fonts/OFL.txt", "usr/share/doc/sw-pack/OFL.txt", "644"],
+]
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

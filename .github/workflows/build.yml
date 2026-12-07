@@ -1,0 +1,198 @@
+# Every push and pull request: tests, licence and advisory check, and a build
+# on each platform. A release, with the version's section of CHANGELOG.md as
+# notes and every download attached, is made either by pushing a tag like
+# v0.2.0, or from the Actions tab: build > Run workflow > tick "Publish a release"
+# (the version comes from Cargo.toml).
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish a release for the version in Cargo.toml"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libgl1-mesa-dev
+      - run: cargo test --release
+      - name: Demo run (one assembly misses a part on purpose, so the exit code is 2)
+        run: |
+          pip install pillow
+          python3 tests/demo/make_demo.py /tmp/demo
+          set +e
+          cargo run --release -- --root /tmp/demo/Projects --root "/tmp/demo/Shared library" \
+            --folder /tmp/demo/Projects --top-only --pack-and-go --out /tmp/out
+          code=$?
+          set -e
+          test "$code" = 2
+          unzip -l /tmp/out/*/"PS-100 Pump station.zip" | grep -q "Drawings/DR-PS-100 Pump station.SLDDRW"
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+
+  macos:
+    needs: test
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            name: SW-Pack-macOS-AppleSilicon.zip
+          - target: x86_64-apple-darwin
+            name: SW-Pack-macOS-Intel.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }}
+      - name: Make SW Pack.app
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          APP="dist/SW Pack.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp target/${{ matrix.target }}/release/sw-pack "$APP/Contents/MacOS/sw-pack"
+          sed "s/__VERSION__/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
+          ICONSET=dist/AppIcon.iconset
+          mkdir -p $ICONSET
+          for s in 16 32 128 256 512; do
+            sips -z $s $s packaging/icons/icon-1024.png --out $ICONSET/icon_${s}x${s}.png >/dev/null
+            d=$((s*2)); sips -z $d $d packaging/icons/icon-1024.png --out $ICONSET/icon_${s}x${s}@2x.png >/dev/null
+          done
+          iconutil -c icns $ICONSET -o "$APP/Contents/Resources/AppIcon.icns"
+          cp LICENSE THIRD-PARTY-LICENSES.txt "$APP/Contents/Resources/"
+          codesign --force --deep --sign - "$APP"
+          cd dist && ditto -c -k --keepParent "SW Pack.app" ${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/${{ matrix.name }}
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            name: SW-Pack-Windows-x64.exe
+          - target: aarch64-pc-windows-msvc
+            name: SW-Pack-Windows-ARM64.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }}
+      - run: |
+          mkdir dist
+          copy target\${{ matrix.target }}\release\sw-pack.exe dist\${{ matrix.name }}
+        shell: cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/${{ matrix.name }}
+
+  linux:
+    needs: test
+    # The oldest supported runner, so the program runs on older distributions too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libgl1-mesa-dev
+      - run: cargo build --release
+      - name: .deb
+        run: |
+          cargo install cargo-deb --locked
+          cargo deb --no-build --output dist/
+          mv dist/*.deb dist/SW-Pack-Linux-x86_64.deb
+      - name: AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          A=dist/AppDir
+          mkdir -p $A/usr/bin $A/usr/share/applications $A/usr/share/icons/hicolor/256x256/apps $A/usr/share/doc/sw-pack
+          cp target/release/sw-pack $A/usr/bin/
+          cp packaging/linux/sw-pack.desktop $A/usr/share/applications/
+          cp packaging/linux/sw-pack.desktop $A/
+          cp packaging/icons/icon-256.png $A/usr/share/icons/hicolor/256x256/apps/sw-pack.png
+          cp packaging/icons/icon-256.png $A/sw-pack.png
+          cp LICENSE THIRD-PARTY-LICENSES.txt $A/usr/share/doc/sw-pack/
+          printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/bin/sw-pack" "$@"\n' > $A/AppRun
+          chmod +x $A/AppRun
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 VERSION=$VERSION ./appimagetool $A dist/SW-Pack-Linux-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/SW-Pack-Linux-x86_64.deb
+            dist/SW-Pack-Linux-x86_64.AppImage
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+    needs: [macos, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+          merge-multiple: true
+      - name: Release notes from CHANGELOG.md
+        run: |
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$V" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match version $V in Cargo.toml"; exit 1
+          fi
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          grep -q "^## \[$V\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $V"; exit 1; }
+          awk -v v="$V" '
+            /^## \[/ { if (on) exit; if (index($0, "[" v "]")) { on = 1; next } }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          cat >> notes.md <<'NOTES'
+
+          ### Downloads
+
+          | System | File |
+          |---|---|
+          | macOS, Apple silicon (M1 and later) | `SW-Pack-macOS-AppleSilicon.zip` |
+          | macOS, Intel | `SW-Pack-macOS-Intel.zip` |
+          | Windows, x64 (most PCs) | `SW-Pack-Windows-x64.exe` |
+          | Windows, ARM64 | `SW-Pack-Windows-ARM64.exe` |
+          | Linux, Debian and Ubuntu | `SW-Pack-Linux-x86_64.deb` |
+          | Linux, any distribution | `SW-Pack-Linux-x86_64.AppImage` |
+
+          The apps are not signed. On a Mac, right-click SW Pack and choose Open the first time. On Windows, choose More info, then Run anyway.
+          NOTES
+          sed -i 's/^          //' notes.md
+          cp THIRD-PARTY-LICENSES.txt dl/
+          ls -la dl
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: SW Pack v${{ env.VERSION }}
+          body_path: notes.md
+          make_latest: true
+          files: dl/*

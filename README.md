@@ -1,0 +1,234 @@
+<p align="center">
+  <img src="packaging/icons/icon-128.png" width="96" alt="">
+</p>
+
+<h1 align="center">SW Pack</h1>
+
+<p align="center">
+  Pack a SolidWorks assembly with every part it uses into one zip,<br>
+  ready for <b>Onshape import</b> or for opening in SolidWorks on another computer.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Kryckan/sw-pack/releases/latest"><b>Download</b></a> ·
+  <a href="#how-to-use-it">How to use it</a> ·
+  <a href="#command-line">Command line</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/select.png" width="820" alt="The Select step: two search folders, a list of assemblies and a preview of the selected one">
+</p>
+
+---
+
+## Why
+
+Onshape imports a SolidWorks assembly from **one zip that holds the assembly
+and every part and sub-assembly it uses**, all at the top of the zip. Collecting
+those files by hand is slow when parts are spread over project folders and
+shared libraries, and one missing part breaks the import.
+
+SW Pack reads each assembly, finds every file it references in the folders you
+point it to, and writes the zip for you. It tells you exactly what is missing
+and where SolidWorks last saw it.
+
+- **No SolidWorks needed.** SW Pack reads the files directly. Your files are
+  only read, never changed.
+- **Several search folders.** Add your project folder and your part library;
+  SW Pack looks in all of them, and nowhere else.
+- **One assembly or a whole folder.** Pick assemblies in a list, or pack every
+  assembly in a folder. Sub-assemblies that are already inside another zip can
+  be skipped.
+- **Two zip formats.**
+  - **Onshape:** flat, every file at the top, named like the top assembly.
+  - **Pack and Go:** folders kept, and the drawings of the assembly and its
+    parts added.
+- **A report for every run.** `export_report.txt` lists what worked, what did
+  not, and every missing file grouped by the folder it was saved in.
+- **Previews** of assemblies and parts, from the picture SolidWorks saves in
+  each file.
+- **macOS, Windows and Linux.** English, Swedish and German. Light and dark mode.
+
+## Download
+
+Get the newest version from **[Releases](https://github.com/Kryckan/sw-pack/releases/latest)**.
+
+| System | File |
+|---|---|
+| macOS, Apple silicon (M1 and later) | `SW-Pack-macOS-AppleSilicon.zip` |
+| macOS, Intel | `SW-Pack-macOS-Intel.zip` |
+| Windows, x64 (most PCs) | `SW-Pack-Windows-x64.exe` |
+| Windows, ARM64 | `SW-Pack-Windows-ARM64.exe` |
+| Linux, Debian and Ubuntu | `SW-Pack-Linux-x86_64.deb` |
+| Linux, any distribution | `SW-Pack-Linux-x86_64.AppImage` |
+
+The apps are not signed with a paid certificate, so the system asks once:
+
+- **macOS:** unzip, move **SW Pack** to Applications, then right-click it and
+  choose **Open**.
+- **Windows:** if SmartScreen warns, choose **More info**, then **Run anyway**.
+- **Linux:** install the `.deb` with `sudo apt install ./SW-Pack-Linux-x86_64.deb`,
+  or make the AppImage executable (`chmod +x`) and run it.
+
+## How to use it
+
+SW Pack walks you through four steps.
+
+**1. Select.** Add the folders where your assemblies and their parts are. Add
+several if the files are spread out, for example a project folder and a shared
+library. Then pick assemblies in the list, or choose **Whole folder** to pack
+every assembly in a folder. Choose the zip format: **Onshape** or **Pack and Go**.
+
+**2. Check.** SW Pack reads each assembly and looks up every file it uses.
+Nothing is written yet. Open a row to see what is in the zip and what is
+missing. A missing part shows the folder SolidWorks saved it in, so you know
+which folder to add.
+
+<p align="center">
+  <img src="docs/screenshots/check-dark.png" width="820" alt="The Check step in dark mode: one assembly misses a part from a library folder">
+</p>
+
+**3. Pack.** Choose where to save, then pack. You see each file as it is added
+and how long is left. You can stop at any time; finished zips are kept.
+
+**4. Done.** Every run gets its own folder, named with the date and time, with
+one zip per assembly and `export_report.txt`.
+
+<p align="center">
+  <img src="docs/screenshots/done.png" width="820" alt="The Done step: two zips are ready">
+</p>
+
+### Importing into Onshape
+
+Onshape asks that each top assembly is saved in SolidWorks with lightweight
+components resolved and **Rebuild on Save** marked for all configurations.
+That can only be done in SolidWorks. Keep the zip's name: Onshape uses it to
+find the top assembly.
+
+### Pack and Go
+
+Pack and Go zips keep the folder structure below the folder that all the files
+share, so SolidWorks finds parts and drawings where they were. Drawings are
+found by reading every drawing in the search folders and keeping the ones that
+show the assembly or any of its parts.
+
+<p align="center">
+  <img src="docs/screenshots/pack-and-go-sv.png" width="820" alt="Pack and Go in Swedish: an assembly with its parts and two drawings">
+</p>
+
+## Command line
+
+The same engine runs without a window, for scripts and batch jobs.
+
+```sh
+# One assembly
+sw-pack --root "Projects" --root "Shared library" --asm "Projects/Pump/PS-100.SLDASM"
+
+# Every assembly in a folder, without the ones that are inside another zip
+sw-pack --root "Projects" --root "Shared library" --folder "Projects/Pump" --top-only
+```
+
+| Option | Meaning |
+|---|---|
+| `--root <folder>` | A search folder. Give it more than once to search several. |
+| `--asm <file>` | Pack this assembly. |
+| `--folder <folder>` | Pack every assembly in this folder and its subfolders. |
+| `--top-only` | With `--folder`: skip assemblies that another one in the folder already uses. |
+| `--pack-and-go` | Keep folders and add drawings, instead of the flat Onshape zip. |
+| `--out <folder>` | Save runs here instead of `export` in the first search folder. |
+| `--check` | Only report; write nothing. |
+
+Exit code `0` means every reference was found, `2` that the report lists
+problems, and `1` an error.
+
+## How it works
+
+SolidWorks 2015 and later store a list of every component in each assembly,
+with the path where SolidWorks last saw the file. SW Pack reads that list,
+skips virtual components (they live inside the assembly), and finds each file
+in the search folders by name. When several files share a name, it picks the one
+whose folder names match the saved path best, then the one closest to the
+assembly. Older files without that list are scanned for file names instead, and
+the report marks them so you can check the result.
+
+The report sections:
+
+- **Missing:** referenced, but no file with that name is in any search folder.
+- **Ambiguous:** several *different* files fit equally well; the first was used.
+  Identical copies (same size) are not reported.
+- **Same name, different files:** a flat zip can hold only one file per name.
+  (Pack and Go keeps both, in their folders.)
+- **Older file format:** references were guessed; check them.
+
+**Limits.** Parts that reference other parts (derived or mirrored parts) are not
+followed; only assembly references are. SW Pack does not rename files or change
+references.
+
+## Languages
+
+All window text lives in plain text files in [`assets/lang`](assets/lang), one
+per language: `key = text`. To add a language, copy `en.txt` to `<code>.txt`
+(for example `fr.txt`), translate the text after each `=`, and open a pull
+request. A test checks that every language has every key and the same `{placeholders}`.
+
+You can also try a translation without building: put the file in the `lang`
+folder inside SW Pack's settings folder, and it shows up in the language menu.
+
+| System | Settings folder |
+|---|---|
+| macOS | `~/Library/Application Support/SW Pack` |
+| Windows | `%APPDATA%\SW Pack` |
+| Linux | `~/.config/SW Pack` |
+
+## Build from source
+
+You need [Rust](https://rustup.rs) (stable).
+
+```sh
+cargo build --release          # the app, in target/release/sw-pack
+cargo build --release --no-default-features   # command line only, no window
+cargo test
+```
+
+On Linux, install `libwayland-dev libxkbcommon-dev libgl1-mesa-dev` first.
+
+To try it without your own files, make a set of invented demo files:
+
+```sh
+pip install pillow
+python3 tests/demo/make_demo.py /tmp/demo
+# then add /tmp/demo/Projects and "/tmp/demo/Shared library" as search folders
+```
+
+Every push builds and tests on all platforms. To publish a release, set the
+version in `Cargo.toml`, add its section to [CHANGELOG.md](CHANGELOG.md), then
+either push a tag such as `v0.3.0`, or open **Actions → build → Run workflow**
+and tick **Publish a release**. The changelog section becomes the release notes
+and every download is attached.
+
+## Licence
+
+SW Pack is free and open source under the [MIT licence](LICENSE). You may use,
+change and share it, also commercially. Keep the copyright and licence notice,
+which names the original project, in copies and forks.
+
+**If you fork or build on SW Pack, please link back to
+[github.com/Kryckan/sw-pack](https://github.com/Kryckan/sw-pack).**
+
+Everything SW Pack is built from is free to use and share:
+
+- Rust crates under permissive licences only (MIT, Apache-2.0, BSD, ISC, Zlib,
+  Unicode and similar). Each build checks this with
+  [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) (see
+  [`deny.toml`](deny.toml)), and the full licence texts are in
+  [`THIRD-PARTY-LICENSES.txt`](THIRD-PARTY-LICENSES.txt), which ships with
+  every download.
+- The [IBM Plex](https://github.com/IBM/plex) fonts, under the SIL Open Font
+  License 1.1 ([`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)).
+- The app icon, the demo files and the screenshots were made for this project
+  and are covered by the MIT licence.
+
+SolidWorks is a trademark of Dassault Systèmes. Onshape is a trademark of PTC.
+SW Pack is an independent project and is not affiliated with or endorsed by
+either company.
