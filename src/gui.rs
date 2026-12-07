@@ -353,6 +353,10 @@ struct App {
     roots: Vec<PathBuf>,
     /// A pack run finished, so the Done step can be opened again.
     packed: bool,
+    /// Set when a new zip format on the Pack page checks again: return there.
+    back_to_review: bool,
+    /// Zip names kept across that check.
+    keep_names: HashMap<PathBuf, String>,
     format: pack::Format,
     assemblies: Vec<Asm>,
     part_count: usize,
@@ -398,6 +402,8 @@ impl App {
             extra: Vec::new(),
             roots: Vec::new(),
             packed: false,
+            back_to_review: false,
+            keep_names: HashMap::new(),
             format: if load_setting("format.txt").as_deref() == Some("pack_and_go") { pack::Format::PackAndGo } else { pack::Format::Onshape },
             assemblies: Vec::new(),
             part_count: 0,
@@ -602,6 +608,19 @@ impl App {
         });
     }
 
+    /// A new zip format on the Pack page. The format decides what the check
+    /// looks for (name clashes in a flat zip, drawings for Pack and Go), so
+    /// check again, keep the zip names and come back to the Pack page.
+    fn change_format(&mut self, f: pack::Format) {
+        self.format = f;
+        save_setting("format.txt", if f == pack::Format::PackAndGo { "pack_and_go" } else { "onshape" });
+        if let Some(res) = &self.result {
+            self.keep_names = res.reports.iter().map(|r| (r.top.clone(), r.zip_stem.clone())).collect();
+            self.back_to_review = true;
+            self.start_check();
+        }
+    }
+
     fn to_pack(&self) -> Vec<&Report> {
         match &self.result {
             Some(r) => r.reports.iter().filter(|r| !self.only_complete || r.is_clean()).collect(),
@@ -684,9 +703,15 @@ impl App {
                     p.file_from = from;
                     p.zip_bytes = bytes;
                 }
-                Msg::Checked(res) => {
+                Msg::Checked(mut res) => {
+                    for r in res.reports.iter_mut() {
+                        if let Some(n) = self.keep_names.get(&r.top) {
+                            r.zip_stem = n.clone();
+                        }
+                    }
+                    self.keep_names.clear();
                     self.result = Some(res);
-                    self.stage = Stage::Check;
+                    self.stage = if std::mem::take(&mut self.back_to_review) { Stage::Review } else { Stage::Check };
                 }
                 Msg::Packed(res, err) => {
                     self.packed = true;
@@ -1228,7 +1253,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.label(rt(t("select.title"), light(28.0), pal().TEXT));
         ui.add_space(4.0);
-        ui.label(rt(if self.format == pack::Format::PackAndGo { t("select.subtitle_pg") } else { t("select.subtitle") }, sans(14.0), pal().TEXT2));
+        ui.label(rt(t("select.subtitle"), sans(14.0), pal().TEXT2));
         ui.add_space(24.0);
 
         // The folder with the assemblies
@@ -1295,24 +1320,6 @@ impl App {
                     self.mode = m;
                 }
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                for (f, key) in [(pack::Format::PackAndGo, "pack_and_go"), (pack::Format::Onshape, "onshape")] {
-                    let on = self.format == f;
-                    let g = ui.painter().layout_no_wrap(t(&format!("format.{key}")), sans(12.0), pal().TEXT);
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 24.0, 28.0), Sense::click());
-                    let col = if on { pal().TAG_BLUE } else { pal().TAG_GRAY };
-                    ui.painter().rect_filled(rect, CornerRadius::same(14), if resp.hovered() && !on { pal().TAB_HOVER } else { col.0 });
-                    ui.painter().galley(Pos2::new(rect.left() + 12.0, rect.center().y - g.size().y / 2.0), g, col.1);
-                    let resp = resp.on_hover_text(t(&format!("format.{key}_tip"))).on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if resp.clicked() && !on {
-                        self.format = f;
-                        self.result = None;
-                        save_setting("format.txt", key);
-                    }
-                }
-                ui.label(rt(t("select.format"), sans(14.0), pal().TEXT2));
-            });
         });
 
         let panel_w = 360.0;
@@ -1584,6 +1591,14 @@ impl App {
     }
 
     fn check(&mut self, ui: &mut egui::Ui) {
+        // The whole page scrolls, so an open assembly's details get the full height.
+        egui::ScrollArea::vertical().id_salt("checkpage").auto_shrink([false, false]).show(ui, |ui| {
+            ui.set_width(ui.available_width() - 16.0);
+            self.check_page(ui);
+        });
+    }
+
+    fn check_page(&mut self, ui: &mut egui::Ui) {
         let Some(res) = &self.result else { return };
         let roots = self.roots.clone();
         let total = res.reports.len();
@@ -1664,7 +1679,7 @@ impl App {
 
         let mut toggle: Option<PathBuf> = None;
         let mut wanted: Vec<PathBuf> = Vec::new();
-        egui::ScrollArea::vertical().id_salt("checklist").auto_shrink([false, false]).show(ui, |ui| {
+        ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for i in rows {
                 let r = &res.reports[i];
@@ -1936,6 +1951,33 @@ impl App {
         if choose {
             let start = if dest.is_dir() { Some(dest.clone()) } else { self.project.clone() };
             self.open_folder_dialog(&ui.ctx().clone(), PickFor::Dest, t("check.dest_dialog"), start, false);
+        }
+        ui.add_space(24.0);
+
+        // how
+        label(ui, &t("select.format"));
+        ui.add_space(8.0);
+        let mut pick: Option<pack::Format> = None;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for (f, key) in [(pack::Format::Onshape, "onshape"), (pack::Format::PackAndGo, "pack_and_go")] {
+                let on = self.format == f;
+                let g = ui.painter().layout_no_wrap(t(&format!("format.{key}")), sans(14.0), pal().TEXT);
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 32.0, 32.0), Sense::click());
+                let col = if on { pal().TAG_BLUE } else { pal().TAG_GRAY };
+                ui.painter().rect_filled(rect, CornerRadius::same(16), if resp.hovered() && !on { pal().TAB_HOVER } else { col.0 });
+                ui.painter().galley(Pos2::new(rect.left() + 16.0, rect.center().y - g.size().y / 2.0), g, col.1);
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
+                    pick = Some(f);
+                }
+            }
+        });
+        ui.add_space(8.0);
+        let key = if self.format == pack::Format::PackAndGo { "pack_and_go" } else { "onshape" };
+        ui.label(rt(t(&format!("format.{key}_tip")), sans(12.0), pal().TEXT2));
+        if let Some(f) = pick {
+            self.change_format(f);
+            return;
         }
         ui.add_space(24.0);
 
