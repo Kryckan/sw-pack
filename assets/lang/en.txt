@@ -192,3 +192,21 @@ done.pack_and_go_text = Unzip and open the top assembly in SolidWorks. The folde
 done.again = Pack something else
 done.open_folder = Open export folder
 done.open_report = Open report
+
+# software updates
+update.menu_tip = Version and software updates
+update.this_version = SW Pack {version}
+update.checking = Checking for updates…
+update.latest = You have the latest version.
+update.failed = Could not reach GitHub to check for updates.
+update.available = Version {version} is available.
+update.show = Show update
+update.check_now = Check now
+update.auto = Check for updates automatically
+update.privacy = Asks the project's GitHub releases page at most once a day. Nothing about your files is sent.
+update.title = SW Pack {version} is available
+update.body = You have {current}. Download the new version and replace this one; your settings are kept.
+update.download = Download
+update.notes = What's new
+update.later = Later
+update.skip = Skip this version

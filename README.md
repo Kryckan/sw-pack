@@ -181,6 +181,19 @@ folder inside SW Pack's settings folder, and it shows up in the language menu.
 | Windows | `%APPDATA%\SW Pack` |
 | Linux | `~/.config/SW Pack` |
 
+## Updates
+
+SW Pack looks for a newer version once a day at most. It asks the public
+GitHub API for this project's latest release, and sends nothing about your
+computer or your files. When there is one, a bar under the steps shows the
+version and what changed, with a **Download** button for the file that fits
+your computer. SW Pack never installs anything by itself: replace the app with
+the new download, and your settings stay.
+
+Click the version number in the header to check now or to turn the automatic
+check off. The check needs the repository to be public; for a private fork it
+just reports that GitHub could not be reached.
+
 ## Build from source
 
 You need [Rust](https://rustup.rs) (stable).

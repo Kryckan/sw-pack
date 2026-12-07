@@ -6,6 +6,16 @@ All notable changes to SW Pack. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- Update check: SW Pack asks GitHub for the latest release at most once a day
+  and shows a bar with the new version, what changed and a download button for
+  your computer. Click the version number in the header to check now or turn
+  the automatic check off. Nothing about your files is sent, and nothing is
+  installed without you.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added
@@ -48,6 +58,7 @@ All notable changes to SW Pack. The format follows
 - Choosable destination folder.
 - Command line with `--root`, `--asm`, `--folder`, `--top-only`, `--out` and `--check`.
 
-[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Kryckan/sw-pack/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Kryckan/sw-pack/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Kryckan/sw-pack/commits/v0.2.0

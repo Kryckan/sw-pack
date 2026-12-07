@@ -186,3 +186,21 @@ done.pack_and_go_text = Entpacken Sie die Datei und öffnen Sie die oberste Baug
 done.again = Etwas anderes packen
 done.open_folder = Export-Ordner öffnen
 done.open_report = Bericht öffnen
+
+# Software-Updates
+update.menu_tip = Version und Software-Updates
+update.this_version = SW Pack {version}
+update.checking = Suche nach Updates…
+update.latest = Sie haben die neueste Version.
+update.failed = GitHub war nicht erreichbar, um nach Updates zu suchen.
+update.available = Version {version} ist verfügbar.
+update.show = Update anzeigen
+update.check_now = Jetzt suchen
+update.auto = Automatisch nach Updates suchen
+update.privacy = Fragt höchstens einmal am Tag die Release-Seite des Projekts auf GitHub ab. Nichts über Ihre Dateien wird gesendet.
+update.title = SW Pack {version} ist verfügbar
+update.body = Sie haben {current}. Laden Sie die neue Version herunter und ersetzen Sie diese; Ihre Einstellungen bleiben erhalten.
+update.download = Herunterladen
+update.notes = Neuerungen
+update.later = Später
+update.skip = Diese Version überspringen

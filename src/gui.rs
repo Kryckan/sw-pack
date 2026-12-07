@@ -7,6 +7,7 @@ use crate::pack::{self, Event, Report, RunResult};
 use crate::i18n::{self, t, tf, tn};
 use crate::resolve;
 use crate::swfile;
+use crate::update;
 use eframe::egui::{
     self, text::LayoutJob, Align2, Color32, ColorImage, CornerRadius, FontFamily, FontId, Margin, Pos2, Rect, Sense,
     Stroke, StrokeKind, TextureHandle, Vec2,
@@ -282,6 +283,16 @@ enum Msg {
     Checked(RunResult),
     Packed(RunResult, Option<String>),
     Preview(PathBuf, Option<ColorImage>),
+    Update(Result<Option<update::Release>, String>, bool),
+}
+
+/// State of the update check.
+enum Upd {
+    Idle,
+    Checking,
+    Latest,
+    Failed,
+    Available(update::Release),
 }
 
 struct Progress {
@@ -349,6 +360,10 @@ struct App {
     previews: HashMap<PathBuf, Option<TextureHandle>>,
     preview_pending: HashSet<PathBuf>,
 
+    upd: Upd,
+    upd_auto: bool,
+    upd_banner: bool,
+
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 }
@@ -381,6 +396,9 @@ impl App {
             log: Vec::new(),
             previews: HashMap::new(),
             preview_pending: HashSet::new(),
+            upd: Upd::Idle,
+            upd_auto: load_setting("update_check.txt").as_deref() != Some("off"),
+            upd_banner: false,
             tx,
             rx,
         };
@@ -389,7 +407,23 @@ impl App {
         if !roots.is_empty() {
             app.set_roots(roots);
         }
+        if app.upd_auto && update_due() {
+            app.start_update_check(false);
+        }
         app
+    }
+
+    /// Asks GitHub for a newer release in the background.
+    /// An automatic check stays silent unless it finds one.
+    fn start_update_check(&mut self, manual: bool) {
+        if matches!(self.upd, Upd::Checking) {
+            return;
+        }
+        self.upd = Upd::Checking;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Update(update::check(), manual));
+        });
     }
 
     fn set_roots(&mut self, roots: Vec<PathBuf>) {
@@ -580,6 +614,23 @@ impl App {
                     let tex = img.map(|i| ctx.load_texture(p.to_string_lossy(), i, egui::TextureOptions::LINEAR));
                     self.previews.insert(p, tex);
                 }
+                Msg::Update(res, manual) => {
+                    if res.is_ok() {
+                        save_setting("last_update_check.txt", &unix_now().to_string());
+                    }
+                    self.upd = match res {
+                        Ok(Some(rel)) => {
+                            let skipped = load_setting("skipped_version.txt").as_deref() == Some(rel.version.as_str());
+                            self.upd_banner = manual || !skipped;
+                            Upd::Available(rel)
+                        }
+                        Ok(None) => Upd::Latest,
+                        Err(e) => {
+                            eprintln!("update check: {e}");
+                            Upd::Failed
+                        }
+                    };
+                }
             }
         }
     }
@@ -730,7 +781,7 @@ impl eframe::App for App {
     fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root_ui.ctx().clone();
         self.poll(&ctx);
-        if matches!(self.stage, Stage::Checking | Stage::Packing) || self.listing || !self.preview_pending.is_empty() {
+        if matches!(self.stage, Stage::Checking | Stage::Packing) || self.listing || !self.preview_pending.is_empty() || matches!(self.upd, Upd::Checking) {
             ctx.request_repaint_after(std::time::Duration::from_millis(60));
         }
 
@@ -738,6 +789,7 @@ impl eframe::App for App {
         if self.stage != Stage::Welcome {
             self.steps(root_ui);
         }
+        self.update_banner(root_ui);
         self.footer(root_ui);
 
         egui::CentralPanel::default()
@@ -764,8 +816,8 @@ impl App {
                     ui.add_space(4.0);
                     ui.label(rt(t("app.tagline"), sans(14.0), Color32::from_rgb(0xc6, 0xc6, 0xc6)));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(rt(concat!("v", env!("CARGO_PKG_VERSION")), mono(12.0), Color32::from_rgb(0x8d, 0x8d, 0x8d)));
-                        ui.add_space(16.0);
+                        self.version_menu(ui);
+                        ui.add_space(8.0);
                         let busy = matches!(self.stage, Stage::Checking | Stage::Packing);
                         if self.stage != Stage::Welcome && !busy {
                             let r = ui.add(egui::Label::new(rt(t("header.about"), sans(14.0), Color32::from_rgb(0xc6, 0xc6, 0xc6))).sense(Sense::click()));
@@ -776,6 +828,90 @@ impl App {
                             ui.add_space(8.0);
                         }
                         self.header_settings(ui);
+                    });
+                });
+            });
+    }
+
+    /// The version number in the header, opening the update settings.
+    fn version_menu(&mut self, ui: &mut egui::Ui) {
+        let available = matches!(self.upd, Upd::Available(_));
+        let label = if available { format!("v{} \u{2022}", env!("CARGO_PKG_VERSION")) } else { format!("v{}", env!("CARGO_PKG_VERSION")) };
+        let color = if available { Color32::from_rgb(0x78, 0xa9, 0xff) } else { Color32::from_rgb(0x8d, 0x8d, 0x8d) };
+        ui.scope(|ui| {
+            header_menu_style(ui);
+            let r = ui.menu_button(rt(label, mono(12.0), color), |ui| {
+                ui.set_min_width(300.0);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                ui.label(rt(tf("update.this_version", &[("version", &env!("CARGO_PKG_VERSION"))]), semi(14.0), pal().TEXT));
+                let (status, col) = match &self.upd {
+                    Upd::Idle => (String::new(), pal().TEXT2),
+                    Upd::Checking => (t("update.checking"), pal().TEXT2),
+                    Upd::Latest => (t("update.latest"), pal().TEXT2),
+                    Upd::Failed => (t("update.failed"), pal().RED),
+                    Upd::Available(r) => (tf("update.available", &[("version", &r.version)]), pal().LINK),
+                };
+                if !status.is_empty() {
+                    ui.add(egui::Label::new(rt(status, sans(13.0), col)).wrap());
+                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 1.0;
+                    if let Upd::Available(_) = self.upd {
+                        if button(ui, &t("update.show"), Kind::Primary, 0.0, 32.0, true).clicked() {
+                            self.upd_banner = true;
+                            ui.close();
+                        }
+                    }
+                    let checking = matches!(self.upd, Upd::Checking);
+                    if button(ui, &t("update.check_now"), Kind::Tertiary, 0.0, 32.0, !checking).clicked() {
+                        self.start_update_check(true);
+                    }
+                });
+                let mut auto = self.upd_auto;
+                checkbox(ui, &mut auto, &t("update.auto"));
+                if auto != self.upd_auto {
+                    self.upd_auto = auto;
+                    save_setting("update_check.txt", if auto { "on" } else { "off" });
+                }
+                ui.add(egui::Label::new(rt(t("update.privacy"), sans(12.0), pal().TEXT2)).wrap());
+            });
+            r.response.on_hover_text(t("update.menu_tip"));
+        });
+    }
+
+    /// A bar under the steps when a newer release is out.
+    fn update_banner(&mut self, root: &mut egui::Ui) {
+        let rel = match &self.upd {
+            Upd::Available(r) if self.upd_banner => r.clone(),
+            _ => return,
+        };
+        egui::Panel::top("update")
+            .frame(egui::Frame::new().fill(pal().BG).inner_margin(Margin { left: PAD_X, right: PAD_X, top: 12, bottom: 0 }))
+            .show(root, |ui| {
+                notification(ui, pal().BLUE, &tf("update.title", &[("version", &rel.version)]), |ui| {
+                    ui.label(rt(tf("update.body", &[("current", &env!("CARGO_PKG_VERSION"))]), sans(14.0), pal().TEXT));
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for (heading, line) in update::short_notes(&rel.notes, 6) {
+                        let font = if heading { semi(12.0) } else { sans(12.0) };
+                        ui.add(egui::Label::new(rt(line, font, pal().TEXT2)).wrap());
+                    }
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 1.0;
+                        let dl = rel.download.clone().unwrap_or_else(|| rel.page.clone());
+                        if button(ui, &t("update.download"), Kind::Primary, 0.0, 32.0, true).on_hover_text(update::asset_name()).clicked() {
+                            open_url(&dl);
+                        }
+                        if button(ui, &t("update.notes"), Kind::Ghost, 0.0, 32.0, true).clicked() {
+                            open_url(&rel.page);
+                        }
+                        if button(ui, &t("update.later"), Kind::Ghost, 0.0, 32.0, true).clicked() {
+                            self.upd_banner = false;
+                        }
+                        if button(ui, &t("update.skip"), Kind::Ghost, 0.0, 32.0, true).clicked() {
+                            save_setting("skipped_version.txt", &rel.version);
+                            self.upd_banner = false;
+                        }
                     });
                 });
             });
@@ -792,15 +928,7 @@ impl App {
         let langs = i18n::languages();
         let name = langs.iter().find(|l| l.0 == cur).map(|l| l.1.clone()).unwrap_or_default();
         ui.scope(|ui| {
-            let w = &mut ui.visuals_mut().widgets;
-            for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
-                s.bg_stroke = Stroke::NONE;
-            }
-            w.inactive.weak_bg_fill = Color32::TRANSPARENT;
-            w.hovered.weak_bg_fill = hover_bg;
-            w.active.weak_bg_fill = hover_bg;
-            w.open.weak_bg_fill = hover_bg;
-            ui.spacing_mut().button_padding = Vec2::new(12.0, 14.0);
+            header_menu_style(ui);
             let r = ui.menu_button(rt(name, sans(14.0), fg), |ui| {
                 ui.set_min_width(160.0);
                 for (code, lname) in &langs {
@@ -1853,6 +1981,43 @@ fn paint_checkbox(p: &egui::Painter, r: Rect, on: bool) {
     } else {
         p.rect_stroke(r, CornerRadius::same(1), Stroke::new(1.0, pal().TEXT), StrokeKind::Inside);
     }
+}
+
+/// Flat menu buttons for the dark header bar.
+fn header_menu_style(ui: &mut egui::Ui) {
+    let hover_bg = Color32::from_rgb(0x33, 0x33, 0x33);
+    let w = &mut ui.visuals_mut().widgets;
+    for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+        s.bg_stroke = Stroke::NONE;
+    }
+    w.inactive.weak_bg_fill = Color32::TRANSPARENT;
+    w.hovered.weak_bg_fill = hover_bg;
+    w.active.weak_bg_fill = hover_bg;
+    w.open.weak_bg_fill = hover_bg;
+    ui.spacing_mut().button_padding = Vec2::new(12.0, 14.0);
+}
+
+/// Opens a web address in the default browser.
+fn open_url(url: &str) {
+    if !url.starts_with("https://") {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(windows)]
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// An automatic check runs when the last good one is more than 20 hours old.
+fn update_due() -> bool {
+    let last = load_setting("last_update_check.txt").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    unix_now().saturating_sub(last) > 20 * 3600
 }
 
 fn open_path(p: &Path) {

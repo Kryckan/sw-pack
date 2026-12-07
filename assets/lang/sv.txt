@@ -186,3 +186,21 @@ done.pack_and_go_text = Packa upp och öppna toppsammanställningen i SolidWorks
 done.again = Packa något annat
 done.open_folder = Öppna export-mappen
 done.open_report = Öppna rapporten
+
+# programuppdateringar
+update.menu_tip = Version och programuppdateringar
+update.this_version = SW Pack {version}
+update.checking = Söker efter uppdateringar…
+update.latest = Du har den senaste versionen.
+update.failed = Kunde inte nå GitHub för att söka efter uppdateringar.
+update.available = Version {version} finns.
+update.show = Visa uppdatering
+update.check_now = Sök nu
+update.auto = Sök efter uppdateringar automatiskt
+update.privacy = Frågar projektets releasesida på GitHub högst en gång per dag. Inget om dina filer skickas.
+update.title = SW Pack {version} finns
+update.body = Du har {current}. Ladda ner den nya versionen och ersätt den här; dina inställningar finns kvar.
+update.download = Ladda ner
+update.notes = Nyheter
+update.later = Senare
+update.skip = Hoppa över den här versionen
