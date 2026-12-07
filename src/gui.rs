@@ -284,6 +284,15 @@ enum Msg {
     Packed(RunResult, Option<String>),
     Preview(PathBuf, Option<ColorImage>),
     Update(Result<Option<update::Release>, String>, bool),
+    Picked(PickFor, Vec<PathBuf>),
+}
+
+/// What a folder dialog was opened for.
+#[derive(Clone, Copy)]
+enum PickFor {
+    Roots,
+    Batch,
+    Dest,
 }
 
 /// State of the update check.
@@ -363,6 +372,7 @@ struct App {
     upd: Upd,
     upd_auto: bool,
     upd_banner: bool,
+    dialog_open: bool,
 
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
@@ -399,6 +409,7 @@ impl App {
             upd: Upd::Idle,
             upd_auto: load_setting("update_check.txt").as_deref() != Some("off"),
             upd_banner: false,
+            dialog_open: false,
             tx,
             rx,
         };
@@ -411,6 +422,37 @@ impl App {
             app.start_update_check(false);
         }
         app
+    }
+
+    /// Opens a folder dialog without blocking the window.
+    ///
+    /// A blocking dialog runs its own event loop inside our frame; on macOS a
+    /// trackpad gesture in that loop re-enters the window code and aborts the
+    /// app. The async dialog runs from the main run loop instead, and the
+    /// answer comes back as a message.
+    fn open_folder_dialog(&mut self, ctx: &egui::Context, purpose: PickFor, title: String, start: Option<PathBuf>, multi: bool) {
+        if self.dialog_open {
+            return;
+        }
+        self.dialog_open = true;
+        let mut d = rfd::AsyncFileDialog::new().set_title(title);
+        if let Some(s) = start {
+            d = d.set_directory(s);
+        }
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        let fut: std::pin::Pin<Box<dyn std::future::Future<Output = Vec<PathBuf>> + Send>> = if multi {
+            let f = d.pick_folders();
+            Box::pin(async move { f.await.unwrap_or_default().into_iter().map(|h| h.path().to_path_buf()).collect() })
+        } else {
+            let f = d.pick_folder();
+            Box::pin(async move { f.await.map(|h| vec![h.path().to_path_buf()]).unwrap_or_default() })
+        };
+        std::thread::spawn(move || {
+            let picked = pollster::block_on(fut);
+            let _ = tx.send(Msg::Picked(purpose, picked));
+            ctx.request_repaint();
+        });
     }
 
     /// Asks GitHub for a newer release in the background.
@@ -613,6 +655,31 @@ impl App {
                     self.preview_pending.remove(&p);
                     let tex = img.map(|i| ctx.load_texture(p.to_string_lossy(), i, egui::TextureOptions::LINEAR));
                     self.previews.insert(p, tex);
+                }
+                Msg::Picked(purpose, picked) => {
+                    self.dialog_open = false;
+                    if picked.is_empty() {
+                        continue;
+                    }
+                    match purpose {
+                        PickFor::Roots => {
+                            let mut r = self.roots.clone();
+                            r.extend(picked);
+                            self.set_roots(r);
+                        }
+                        PickFor::Batch => {
+                            let d = picked[0].clone();
+                            if self.roots.iter().any(|r| d.starts_with(r)) {
+                                self.batch_folder = Some(d);
+                            } else {
+                                self.error = Some(t("folder.outside_root"));
+                            }
+                        }
+                        PickFor::Dest => {
+                            save_setting("destination.txt", &picked[0].to_string_lossy());
+                            self.dest = Some(picked[0].clone());
+                        }
+                    }
                 }
                 Msg::Update(res, manual) => {
                     if res.is_ok() {
@@ -1154,11 +1221,7 @@ impl App {
             self.set_roots(r);
         }
         if add {
-            if let Some(ds) = rfd::FileDialog::new().set_title(t("select.root_dialog")).pick_folders() {
-                let mut r = self.roots.clone();
-                r.extend(ds);
-                self.set_roots(r);
-            }
+            self.open_folder_dialog(&ui.ctx().clone(), PickFor::Roots, t("select.root_dialog"), None, true);
         }
         ui.add_space(23.0);
         if self.roots.is_empty() {
@@ -1352,13 +1415,7 @@ impl App {
                 paint_text(ui.painter(), Pos2::new(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, &shown, sans(14.0), pal().TEXT, w - 32.0);
                 ui.add_space(16.0);
                 if button(ui, &t("select.choose_folder"), Kind::Tertiary, 144.0, 40.0, true).clicked() {
-                    if let Some(d) = rfd::FileDialog::new().set_title(t("folder.label")).set_directory(&f).pick_folder() {
-                        if self.roots.iter().any(|r| d.starts_with(r)) {
-                            self.batch_folder = Some(d);
-                        } else {
-                            self.error = Some(t("folder.outside_root"));
-                        }
-                    }
+                    self.open_folder_dialog(&ui.ctx().clone(), PickFor::Batch, t("folder.label"), Some(f.to_path_buf()), false);
                 }
             });
             if let Some(e) = &self.error {
@@ -1715,10 +1772,7 @@ impl App {
         let r = ui.add(egui::Label::new(rt(t("check.change"), sans(14.0), pal().LINK)).sense(Sense::click()));
         if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             let start = if dest.is_dir() { dest.clone() } else { root.clone() };
-            if let Some(d) = rfd::FileDialog::new().set_title(t("check.dest_dialog")).set_directory(&start).pick_folder() {
-                save_setting("destination.txt", &d.to_string_lossy());
-                self.dest = Some(d);
-            }
+            self.open_folder_dialog(&ui.ctx().clone(), PickFor::Dest, t("check.dest_dialog"), Some(start), false);
         }
         if self.dest.is_some() {
             ui.add_space(8.0);

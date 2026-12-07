@@ -6,6 +6,19 @@ All notable changes to SW Pack. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-07
+
+### Fixed
+
+- macOS: the app could quit while a folder dialog was open (for example when
+  scrolling or swiping on the trackpad in it). Folder dialogs now open without
+  blocking the window.
+
+### Changed
+
+- The build uses GitHub Actions versions that run on Node.js 24.
+- README: how to open the app the first time on macOS 15 and later.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added
@@ -58,7 +71,8 @@ All notable changes to SW Pack. The format follows
 - Choosable destination folder.
 - Command line with `--root`, `--asm`, `--folder`, `--top-only`, `--out` and `--check`.
 
-[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Kryckan/sw-pack/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Kryckan/sw-pack/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Kryckan/sw-pack/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Kryckan/sw-pack/commits/v0.2.0
