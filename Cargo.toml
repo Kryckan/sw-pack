@@ -2,7 +2,7 @@
 name = "sw-pack"
 version = "0.5.0"
 edition = "2021"
-description = "Pack SolidWorks assemblies with every part they use into zips, for Onshape import or Pack and Go"
+description = "Find every file a SolidWorks assembly uses and pack it into a zip: flat (for Onshape and others) or Pack and Go"
 license = "MIT"
 repository = "https://github.com/Kryckan/sw-pack"
 readme = "README.md"
@@ -42,7 +42,7 @@ copyright = "SW Pack contributors"
 license-file = ["LICENSE", "0"]
 extended-description = """\
 Packs SolidWorks assemblies with every part and sub-assembly they use into \
-zips: flat zips for Onshape import, or Pack and Go zips that keep folders and \
+zips: flat zips (also for Onshape import), or Pack and Go zips that keep folders and \
 include drawings. SolidWorks does not need to be installed."""
 section = "graphics"
 priority = "optional"

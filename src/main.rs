@@ -1,11 +1,11 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-//! SW Pack: packs SolidWorks assemblies and all their parts into flat zips
-//! for import into Onshape. Run without arguments for the window, or:
+//! SW Pack: packs SolidWorks assemblies and every file they use into zips
+//! (flat, as Onshape imports them, or Pack and Go). Run without arguments for the window, or:
 //!   sw-pack --root <search folder> --asm <assembly.SLDASM>       one assembly
 //!   sw-pack --root <search folder> --folder <folder> [--top-only] every assembly in a folder
 //! Repeat --root to search several folders.
 //! --out <folder> puts the run folders there instead of <first search folder>/export.
-//! --pack-and-go keeps folders and adds drawings instead of the flat Onshape zip.
+//! --pack-and-go keeps folders and adds drawings instead of the flat zip.
 //! Add --check to only report, without writing anything.
 
 mod pack;

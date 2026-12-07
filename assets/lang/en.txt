@@ -8,7 +8,7 @@
 
 language.name = English
 
-app.tagline = SolidWorks to Onshape
+app.tagline = Pack SolidWorks assemblies
 header.about = About
 header.language = Language
 header.to_dark = Switch to dark mode
@@ -24,16 +24,16 @@ steps.done = Done
 steps.done.sub = Zips and report
 
 welcome.kicker = Welcome to SW Pack
-welcome.title = Move SolidWorks assemblies into Onshape, with every part included.
-welcome.body = Onshape imports a SolidWorks assembly from one zip that holds the assembly and all its parts. SW Pack finds those parts for you, wherever they are in a folder, and packs one zip per assembly. SolidWorks does not need to be installed, and your files are only read, never changed.
-welcome.1.title = Select
-welcome.1.text = Choose the folder that holds your assemblies and parts, then pick assemblies or a whole folder.
+welcome.title = Collect a SolidWorks assembly with every file it uses.
+welcome.body = An assembly is only useful together with all its parts and sub-assemblies, and they are often spread over several folders. SW Pack finds them for you and packs one zip per assembly, to send to someone, archive, or import into another CAD program such as Onshape. SolidWorks does not need to be installed, and your files are only read, never changed.
+welcome.1.title = Choose
+welcome.1.text = Choose the folder with your assemblies, then pick assemblies or a whole folder.
 welcome.2.title = Check
-welcome.2.text = SW Pack finds every part each assembly uses and shows what is missing. Nothing is written yet.
+welcome.2.text = SW Pack finds every file each assembly uses. If something is missing, add the folders to look in. Nothing is written yet.
 welcome.3.title = Pack
-welcome.3.text = Choose where to save. Each assembly becomes one flat zip, named as Onshape expects.
-welcome.4.title = Import
-welcome.4.text = In Onshape, use Import and pick a zip. The report lists what worked and what did not.
+welcome.3.text = Choose where to save and what to call each zip, then pack: flat, or Pack and Go with folders and drawings.
+welcome.4.title = Use
+welcome.4.text = Send or archive the zips, or import a flat zip into Onshape. The report lists what worked and what did not.
 welcome.footer = Your SolidWorks files are only read. Zips are written to a folder you choose.
 welcome.start = Get started
 
@@ -62,8 +62,8 @@ select.footer.n.one = {n} assembly selected
 select.footer.n.other = {n} assemblies selected
 select.check_button = Check references
 
-format.onshape = Onshape
-format.onshape_tip = One flat zip per assembly, every file at the top, named as Onshape expects.
+format.onshape = Flat
+format.onshape_tip = One zip per assembly with every file at the top, named after the assembly. This is the zip Onshape imports.
 format.pack_and_go = Pack and Go
 format.pack_and_go_tip = Keeps the folders and adds the drawings of the assembly and its parts, for opening in SolidWorks on another computer.
 
@@ -146,7 +146,7 @@ details.copy_hint = Add the folders with these files under “Folders to look in
 details.same_name_title = Several files have the same name
 details.same_name_used = {name}: used {path}
 details.old_title = Older file format
-details.old_text = References were found by searching the file's text. Check the zip in Onshape.
+details.old_text = References were found by searching the file's text. Check the zip before you use it.
 details.in_zip = In this zip ({n} files)
 details.more = + {n} more
 
@@ -186,7 +186,7 @@ done.report_text = The report lists what worked, what did not, and every missing
 done.other = To pack the other {n}
 done.top_dir = Most missing parts were saved in {dir}. Go back to step 3 and add that folder, and SW Pack checks again.
 done.add_missing = Go back to step 3 and add the folders with the missing files, and SW Pack checks again.
-done.before = Before importing
+done.before = Before importing into Onshape
 done.before_text = Onshape asks that each top assembly is saved in SolidWorks with lightweight components resolved and Rebuild on Save marked for all configurations. Keep each zip's name.
 done.pack_and_go_text = Unzip and open the top assembly in SolidWorks. The folders are kept, so parts and drawings are found where they were.
 done.again = Pack something else

@@ -2,7 +2,7 @@
 
 language.name = Svenska
 
-app.tagline = SolidWorks till Onshape
+app.tagline = Packa SolidWorks-sammanställningar
 header.about = Om
 header.language = Språk
 header.to_dark = Byt till mörkt läge
@@ -18,16 +18,16 @@ steps.done = Klart
 steps.done.sub = Zip-filer och rapport
 
 welcome.kicker = Välkommen till SW Pack
-welcome.title = Flytta SolidWorks-sammanställningar till Onshape, med alla detaljer.
-welcome.body = Onshape importerar en SolidWorks-sammanställning från en zip-fil som innehåller sammanställningen och alla dess detaljer. SW Pack hittar detaljerna åt dig, var de än ligger i en mapp, och packar en zip-fil per sammanställning. SolidWorks behöver inte vara installerat, och dina filer läses bara, de ändras aldrig.
+welcome.title = Samla en SolidWorks-sammanställning med alla filer den använder.
+welcome.body = En sammanställning är bara användbar tillsammans med alla sina detaljer och undersammanställningar, och de ligger ofta i flera mappar. SW Pack hittar dem åt dig och packar en zip-fil per sammanställning, för att skicka till någon, arkivera eller importera i ett annat CAD-program som Onshape. SolidWorks behöver inte vara installerat, och dina filer läses bara, de ändras aldrig.
 welcome.1.title = Välj
-welcome.1.text = Välj mappen med dina sammanställningar och detaljer, och välj sedan sammanställningar eller en hel mapp.
+welcome.1.text = Välj mappen med dina sammanställningar, och välj sedan sammanställningar eller en hel mapp.
 welcome.2.title = Kontrollera
-welcome.2.text = SW Pack hittar alla detaljer som varje sammanställning använder och visar vad som saknas. Inget skrivs ännu.
+welcome.2.text = SW Pack hittar alla filer som varje sammanställning använder. Saknas något lägger du till mappar att leta i. Inget skrivs ännu.
 welcome.3.title = Packa
-welcome.3.text = Välj var filerna ska sparas. Varje sammanställning blir en platt zip-fil, namngiven som Onshape vill ha den.
-welcome.4.title = Importera
-welcome.4.text = Använd Import i Onshape och välj en zip-fil. Rapporten visar vad som fungerade och vad som inte gjorde det.
+welcome.3.text = Välj var zip-filerna ska sparas och vad de ska heta, och packa: platt, eller Pack and Go med mappar och ritningar.
+welcome.4.title = Använd
+welcome.4.text = Skicka eller arkivera zip-filerna, eller importera en platt zip-fil i Onshape. Rapporten visar vad som fungerade och vad som inte gjorde det.
 welcome.footer = Dina SolidWorks-filer läses bara. Zip-filerna skrivs till en mapp du väljer.
 welcome.start = Kom igång
 
@@ -56,8 +56,8 @@ select.footer.n.one = {n} sammanställning vald
 select.footer.n.other = {n} sammanställningar valda
 select.check_button = Kontrollera referenser
 
-format.onshape = Onshape
-format.onshape_tip = En platt zip-fil per sammanställning, alla filer överst, namngiven som Onshape vill ha den.
+format.onshape = Platt
+format.onshape_tip = En zip-fil per sammanställning med alla filer överst, namngiven efter sammanställningen. Det är den zip-fil Onshape importerar.
 format.pack_and_go = Pack and Go
 format.pack_and_go_tip = Behåller mapparna och lägger till ritningarna för sammanställningen och dess detaljer, för att öppna i SolidWorks på en annan dator.
 
@@ -140,7 +140,7 @@ details.copy_hint = Lägg till mapparna med de här filerna under ”Mappar att 
 details.same_name_title = Flera filer har samma namn
 details.same_name_used = {name}: använde {path}
 details.old_title = Äldre filformat
-details.old_text = Referenserna hittades genom att söka i filens text. Kontrollera zip-filen i Onshape.
+details.old_text = Referenserna hittades genom att söka i filens text. Kontrollera zip-filen innan du använder den.
 details.in_zip = I den här zip-filen ({n} filer)
 details.more = + {n} till
 
@@ -180,7 +180,7 @@ done.report_text = Rapporten listar vad som fungerade, vad som inte gjorde det o
 done.other = Så packar du de övriga {n}
 done.top_dir = De flesta saknade detaljerna sparades i {dir}. Gå tillbaka till steg 3 och lägg till den mappen, så kontrollerar SW Pack igen.
 done.add_missing = Gå tillbaka till steg 3 och lägg till mapparna med de saknade filerna, så kontrollerar SW Pack igen.
-done.before = Innan du importerar
+done.before = Innan du importerar i Onshape
 done.before_text = Onshape vill att varje toppsammanställning sparas i SolidWorks med lättviktskomponenter upplösta och Rebuild on Save markerat för alla konfigurationer. Behåll namnet på varje zip-fil.
 done.pack_and_go_text = Packa upp och öppna toppsammanställningen i SolidWorks. Mapparna är kvar, så detaljer och ritningar hittas där de låg.
 done.again = Packa något annat

@@ -2,7 +2,7 @@
 
 language.name = Deutsch
 
-app.tagline = SolidWorks nach Onshape
+app.tagline = SolidWorks-Baugruppen packen
 header.about = Info
 header.language = Sprache
 header.to_dark = Zum dunklen Modus wechseln
@@ -18,16 +18,16 @@ steps.done = Fertig
 steps.done.sub = ZIP-Dateien und Bericht
 
 welcome.kicker = Willkommen bei SW Pack
-welcome.title = SolidWorks-Baugruppen nach Onshape bringen, mit allen Teilen.
-welcome.body = Onshape importiert eine SolidWorks-Baugruppe aus einer ZIP-Datei, die die Baugruppe und alle ihre Teile enthält. SW Pack findet diese Teile für Sie, wo immer sie in einem Ordner liegen, und packt eine ZIP-Datei pro Baugruppe. SolidWorks muss nicht installiert sein, und Ihre Dateien werden nur gelesen, nie verändert.
+welcome.title = Eine SolidWorks-Baugruppe mit allen Dateien sammeln, die sie verwendet.
+welcome.body = Eine Baugruppe ist nur zusammen mit allen Teilen und Unterbaugruppen nutzbar, und die liegen oft in mehreren Ordnern. SW Pack findet sie für Sie und packt eine ZIP-Datei pro Baugruppe, zum Versenden, Archivieren oder zum Import in ein anderes CAD-Programm wie Onshape. SolidWorks muss nicht installiert sein, und Ihre Dateien werden nur gelesen, nie geändert.
 welcome.1.title = Auswählen
-welcome.1.text = Wählen Sie den Ordner mit Ihren Baugruppen und Teilen, dann einzelne Baugruppen oder einen ganzen Ordner.
+welcome.1.text = Wählen Sie den Ordner mit Ihren Baugruppen, dann einzelne Baugruppen oder einen ganzen Ordner.
 welcome.2.title = Prüfen
-welcome.2.text = SW Pack findet alle Teile, die jede Baugruppe verwendet, und zeigt, was fehlt. Es wird noch nichts geschrieben.
+welcome.2.text = SW Pack findet alle Dateien, die jede Baugruppe verwendet. Fehlt etwas, fügen Sie Ordner zum Suchen hinzu. Es wird noch nichts geschrieben.
 welcome.3.title = Packen
-welcome.3.text = Wählen Sie den Speicherort. Jede Baugruppe wird eine flache ZIP-Datei, so benannt, wie Onshape es erwartet.
-welcome.4.title = Importieren
-welcome.4.text = Verwenden Sie in Onshape „Importieren“ und wählen Sie eine ZIP-Datei. Der Bericht zeigt, was funktioniert hat und was nicht.
+welcome.3.text = Wählen Sie Speicherort und Namen der ZIP-Dateien, dann packen: flach, oder Pack and Go mit Ordnern und Zeichnungen.
+welcome.4.title = Verwenden
+welcome.4.text = Versenden oder archivieren Sie die ZIP-Dateien, oder importieren Sie eine flache ZIP-Datei in Onshape. Der Bericht zeigt, was funktioniert hat und was nicht.
 welcome.footer = Ihre SolidWorks-Dateien werden nur gelesen. ZIP-Dateien werden in einen Ordner Ihrer Wahl geschrieben.
 welcome.start = Los geht's
 
@@ -56,8 +56,8 @@ select.footer.n.one = {n} Baugruppe ausgewählt
 select.footer.n.other = {n} Baugruppen ausgewählt
 select.check_button = Referenzen prüfen
 
-format.onshape = Onshape
-format.onshape_tip = Eine flache ZIP-Datei pro Baugruppe, alle Dateien oben, so benannt, wie Onshape es erwartet.
+format.onshape = Flach
+format.onshape_tip = Eine ZIP-Datei pro Baugruppe mit allen Dateien oben, benannt nach der Baugruppe. Diese ZIP-Datei importiert Onshape.
 format.pack_and_go = Pack and Go
 format.pack_and_go_tip = Behält die Ordner bei und fügt die Zeichnungen der Baugruppe und ihrer Teile hinzu, zum Öffnen in SolidWorks auf einem anderen Computer.
 
@@ -140,7 +140,7 @@ details.copy_hint = Fügen Sie die Ordner mit diesen Dateien oben unter „Ordne
 details.same_name_title = Mehrere Dateien haben denselben Namen
 details.same_name_used = {name}: verwendet {path}
 details.old_title = Älteres Dateiformat
-details.old_text = Die Referenzen wurden durch Durchsuchen des Dateitextes gefunden. Prüfen Sie die ZIP-Datei in Onshape.
+details.old_text = Die Referenzen wurden durch Durchsuchen des Dateitextes gefunden. Prüfen Sie die ZIP-Datei vor der Verwendung.
 details.in_zip = In dieser ZIP-Datei ({n} Dateien)
 details.more = + {n} weitere
 
@@ -180,7 +180,7 @@ done.report_text = Der Bericht listet auf, was funktioniert hat, was nicht, und 
 done.other = So packen Sie die übrigen {n}
 done.top_dir = Die meisten fehlenden Teile wurden in {dir} gespeichert. Gehen Sie zurück zu Schritt 3 und fügen Sie diesen Ordner hinzu, dann prüft SW Pack erneut.
 done.add_missing = Gehen Sie zurück zu Schritt 3 und fügen Sie die Ordner mit den fehlenden Dateien hinzu, dann prüft SW Pack erneut.
-done.before = Vor dem Import
+done.before = Vor dem Import in Onshape
 done.before_text = Onshape verlangt, dass jede oberste Baugruppe in SolidWorks mit aufgelösten Leichtbaukomponenten und aktiviertem „Rebuild on Save“ für alle Konfigurationen gespeichert wird. Behalten Sie den Namen jeder ZIP-Datei bei.
 done.pack_and_go_text = Entpacken Sie die Datei und öffnen Sie die oberste Baugruppe in SolidWorks. Die Ordner bleiben erhalten, daher werden Teile und Zeichnungen dort gefunden, wo sie waren.
 done.again = Etwas anderes packen

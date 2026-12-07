@@ -2,9 +2,9 @@
 Type=Application
 Name=SW Pack
 GenericName=SolidWorks assembly packer
-Comment=Pack SolidWorks assemblies with all their parts into zips for Onshape
-Comment[sv]=Packa SolidWorks-sammanställningar med alla detaljer i zip-filer för Onshape
-Comment[de]=SolidWorks-Baugruppen mit allen Teilen in ZIP-Dateien für Onshape packen
+Comment=Pack SolidWorks assemblies with every file they use into zips
+Comment[sv]=Packa SolidWorks-sammanställningar med alla filer de använder i zip-filer
+Comment[de]=SolidWorks-Baugruppen mit allen verwendeten Dateien in ZIP-Dateien packen
 Exec=sw-pack
 Icon=sw-pack
 Terminal=false

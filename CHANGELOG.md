@@ -16,6 +16,13 @@ All notable changes to SW Pack. The format follows
   two zips with the same name, or a renamed Onshape zip, get a warning.
   Nothing is packed until you press **Pack**.
 
+### Changed
+
+- SW Pack is no longer only about Onshape: the welcome page, tagline and README
+  now describe packing an assembly with every file it uses, to send, archive or
+  import anywhere. The flat zip format is called **Flat** (it is still the zip
+  Onshape imports).
+
 ## [0.4.0] - 2026-12-07
 
 ### Changed

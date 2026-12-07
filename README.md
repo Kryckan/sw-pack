@@ -5,8 +5,8 @@
 <h1 align="center">SW Pack</h1>
 
 <p align="center">
-  Pack a SolidWorks assembly with every part it uses into one zip,<br>
-  ready for <b>Onshape import</b> or for opening in SolidWorks on another computer.
+  Find every file a SolidWorks assembly uses and pack it into one zip,<br>
+  to send, archive, open in SolidWorks elsewhere, or import into <b>Onshape</b>.
 </p>
 
 <p align="center">
@@ -24,10 +24,12 @@
 
 ## Why
 
-Onshape imports a SolidWorks assembly from **one zip that holds the assembly
-and every part and sub-assembly it uses**, all at the top of the zip. Collecting
-those files by hand is slow when parts are spread over project folders and
-shared libraries, and one missing part breaks the import.
+A SolidWorks assembly is only useful together with **every part and
+sub-assembly it uses**, and those files are often spread over project folders
+and shared libraries. Collecting them by hand is slow, and one missing part is
+enough to break the assembly for whoever gets it: a colleague, a supplier, an
+archive, or another CAD program such as Onshape, which imports a SolidWorks
+assembly from one flat zip.
 
 SW Pack reads each assembly, finds every file it references in the folders you
 point it to, and writes the zip for you. It tells you exactly what is missing
@@ -42,7 +44,8 @@ and where SolidWorks last saw it.
   assembly in a folder. Sub-assemblies that are already inside another zip can
   be skipped.
 - **Two zip formats.**
-  - **Onshape:** flat, every file at the top, named like the top assembly.
+  - **Flat:** every file at the top, named after the top assembly. This is the
+    zip Onshape imports.
   - **Pack and Go:** folders kept, and the drawings of the assembly and its
     parts added.
 - **A report for every run.** `export_report.txt` lists what worked, what did
@@ -98,7 +101,7 @@ SW Pack walks you through five steps. Click a step at the top to go back to it.
 
 **1. Choose.** Choose the folder your assemblies are in. Pick assemblies in the
 list, or choose **Whole folder** to pack every assembly in it. Choose the zip
-format: **Onshape** or **Pack and Go**.
+format: **Flat** (also for Onshape) or **Pack and Go**.
 
 **2. Check.** SW Pack reads each assembly and looks up every file it uses, first
 in the folder with your assemblies. Nothing is written yet. Open a row to see
