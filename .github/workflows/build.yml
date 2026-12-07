@@ -27,7 +27,7 @@ jobs:
   test:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libgl1-mesa-dev
       - run: cargo test --release
@@ -57,7 +57,7 @@ jobs:
           - target: x86_64-apple-darwin
             name: SW-Pack-macOS-Intel.zip
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -79,7 +79,7 @@ jobs:
           cp LICENSE THIRD-PARTY-LICENSES.txt "$APP/Contents/Resources/"
           codesign --force --deep --sign - "$APP"
           cd dist && ditto -c -k --keepParent "SW Pack.app" ${{ matrix.name }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.name }}
           path: dist/${{ matrix.name }}
@@ -95,7 +95,7 @@ jobs:
           - target: aarch64-pc-windows-msvc
             name: SW-Pack-Windows-ARM64.exe
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -104,7 +104,7 @@ jobs:
           mkdir dist
           copy target\${{ matrix.target }}\release\sw-pack.exe dist\${{ matrix.name }}
         shell: cmd
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.name }}
           path: dist/${{ matrix.name }}
@@ -114,7 +114,7 @@ jobs:
     # The oldest supported runner, so the program runs on older distributions too.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libgl1-mesa-dev
       - run: cargo build --release
@@ -141,7 +141,7 @@ jobs:
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           ARCH=x86_64 VERSION=$VERSION ./appimagetool $A dist/SW-Pack-Linux-x86_64.AppImage
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: linux
           path: |
@@ -153,8 +153,8 @@ jobs:
     needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
         with:
           path: dl
           merge-multiple: true
@@ -188,7 +188,7 @@ jobs:
           sed -i 's/^          //' notes.md
           cp THIRD-PARTY-LICENSES.txt dl/
           ls -la dl
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
