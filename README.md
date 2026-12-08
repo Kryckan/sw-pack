@@ -49,8 +49,9 @@ and where SolidWorks last saw it.
     one zip.
   - **Pack and Go:** folders kept, and the drawings of the assembly and its
     parts added.
-- **A report for every run.** `export_report.txt` lists what worked, what did
-  not, and every missing file grouped by the folder it was saved in.
+- **A report for every run**, as PDF and text. The PDF has an overview and one
+  page per package with its picture, the files in the zip and what is missing;
+  missing files are grouped by the folder they were last saved in.
 - **Previews** of assemblies and parts, from the picture SolidWorks saves in
   each file.
 - **macOS, Windows and Linux.** English, Swedish and German. Light and dark mode.
@@ -127,10 +128,16 @@ You see each file as it is added and how long is left. You can stop at any
 time; finished zips are kept.
 
 **5. Done.** Every run gets its own folder, named with the date and time, with
-one zip per assembly and `export_report.txt`.
+one zip per assembly, a PDF report (in the app's language) and
+`export_report.txt`. The page lists each zip with its picture, says what was
+not packed and how to fix it, and what to do next.
 
 <p align="center">
-  <img src="docs/screenshots/done.png" width="820" alt="The Done step: two zips are ready">
+  <img src="docs/screenshots/done.png" width="820" alt="The Done step: three zips are ready, one assembly was not packed because files are missing, the list of zips, the report and the next steps">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/report.png" width="820" alt="The PDF report: the overview page with the packages and the missing files, and the page of one package with its picture and the files in its zip">
 </p>
 
 ### Importing into Onshape

@@ -6,6 +6,26 @@ All notable changes to SW Pack. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-08
+
+### Added
+
+- A PDF report in every run folder (`report.pdf`, named in the app's
+  language): an overview with every package, its picture and status, and the
+  missing files grouped by the folder they were last saved in; then one page
+  per package with a large picture, its contents, the files in the zip, its
+  sub-assemblies and what to check. The text report stays.
+
+### Changed
+
+- The Done page is clearer: the title says how many zips are ready, a yellow
+  box says what was not packed and links to step 3, each zip is listed with
+  its picture, size and status and a "Show in folder" link, and the next steps
+  are numbered. "Open report" opens the PDF.
+- The same words on every page: "files missing" instead of "parts missing",
+  "Check" instead of "Check references", "Finding the files" while checking.
+- Swedish and German show sizes with a decimal comma (1,4 MB).
+
 ## [0.6.0] - 2026-12-07
 
 ### Added
@@ -124,7 +144,8 @@ All notable changes to SW Pack. The format follows
 - Choosable destination folder.
 - Command line with `--root`, `--asm`, `--folder`, `--top-only`, `--out` and `--check`.
 
-[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Kryckan/sw-pack/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Kryckan/sw-pack/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Kryckan/sw-pack/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Kryckan/sw-pack/compare/v0.3.0...v0.4.0

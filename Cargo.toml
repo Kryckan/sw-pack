@@ -1,6 +1,6 @@
 [package]
 name = "sw-pack"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 description = "Find every file a SolidWorks assembly uses and pack it into a zip: flat (for Onshape and others) or Pack and Go"
 license = "MIT"
@@ -15,7 +15,7 @@ path = "src/main.rs"
 
 [features]
 default = ["gui"]
-gui = ["dep:eframe", "dep:rfd", "dep:pollster", "dep:ureq", "dep:rustls", "dep:serde_json"]
+gui = ["dep:eframe", "dep:rfd", "dep:pollster", "dep:ureq", "dep:rustls", "dep:serde_json", "dep:krilla", "dep:skrifa"]
 
 [dependencies]
 eframe = { version = "0.38", optional = true, default-features = false, features = ["glow", "x11", "wayland"] }
@@ -31,6 +31,8 @@ ureq = { version = "3", optional = true, default-features = false, features = ["
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12", "logging"] }
 serde_json = { version = "1", optional = true }
 pollster = { version = "0.4", optional = true }
+krilla = { version = "0.8", optional = true }
+skrifa = { version = "0.42", optional = true }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

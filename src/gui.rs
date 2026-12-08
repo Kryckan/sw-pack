@@ -5,6 +5,7 @@
 
 use crate::pack::{self, Event, Report, RunResult};
 use crate::i18n::{self, t, tf, tn};
+use crate::pdfreport;
 use crate::resolve;
 use crate::swfile;
 use crate::update;
@@ -172,15 +173,21 @@ fn app_icon() -> Arc<egui::IconData> {
     Arc::new(icon)
 }
 
+// IBM Plex (SIL Open Font License), shared with the PDF report.
+pub(crate) const FONT_REGULAR: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf");
+pub(crate) const FONT_SEMI: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf");
+pub(crate) const FONT_LIGHT: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-Light.ttf");
+pub(crate) const FONT_MONO: &[u8] = include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf");
+
 fn setup(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let add = |f: &mut egui::FontDefinitions, name: &str, bytes: &'static [u8]| {
         f.font_data.insert(name.into(), Arc::new(egui::FontData::from_static(bytes)));
     };
-    add(&mut fonts, "plex", include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"));
-    add(&mut fonts, "plex-semi", include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"));
-    add(&mut fonts, "plex-light", include_bytes!("../assets/fonts/IBMPlexSans-Light.ttf"));
-    add(&mut fonts, "plex-mono", include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"));
+    add(&mut fonts, "plex", FONT_REGULAR);
+    add(&mut fonts, "plex-semi", FONT_SEMI);
+    add(&mut fonts, "plex-light", FONT_LIGHT);
+    add(&mut fonts, "plex-mono", FONT_MONO);
     let fallback: Vec<String> = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     fonts.families.get_mut(&FontFamily::Proportional).unwrap().insert(0, "plex".into());
     fonts.families.get_mut(&FontFamily::Monospace).unwrap().insert(0, "plex-mono".into());
@@ -645,11 +652,23 @@ impl App {
         let dest = self.dest.clone();
         let only_complete = self.only_complete;
         let tx = self.tx.clone();
+        let lang = i18n::current();
+        let project = self.project.clone();
+        let extra = self.extra.clone();
         std::thread::spawn(move || {
             let tx2 = tx.clone();
             let r = pack::write(&roots, &mut res, dest.as_deref(), only_complete, format, &stop, &mut |e| {
                 let _ = tx2.send(Msg::Ev(e));
             });
+            if r.is_ok() {
+                // The report is written in the app's language; this thread has its own.
+                i18n::set(&lang);
+                let cx = pdfreport::Context { roots: &roots, project: project.as_deref(), extra: &extra, format, lang: lang.clone() };
+                match pdfreport::write(&cx, &res) {
+                    Ok(p) => res.pdf = Some(p),
+                    Err(e) => res.pdf_error = Some(e),
+                }
+            }
             let _ = tx.send(Msg::Packed(res, r.err().map(|e| e.to_string())));
         });
     }
@@ -899,9 +918,9 @@ fn chevron(p: &egui::Painter, c: Pos2, open: bool) {
     }
 }
 
-fn fmt_bytes(b: u64) -> String {
+pub(crate) fn fmt_bytes(b: u64) -> String {
     let mb = b as f64 / 1_048_576.0;
-    if b < 1_048_576 {
+    let s = if b < 1_048_576 {
         format!("{} KB", b.div_ceil(1024))
     } else if mb >= 1000.0 {
         format!("{:.1} GB", mb / 1024.0)
@@ -909,7 +928,10 @@ fn fmt_bytes(b: u64) -> String {
         format!("{mb:.0} MB")
     } else {
         format!("{mb:.1} MB")
-    }
+    };
+    // Swedish and German write 1,4 MB.
+    let dec = t("num.decimal");
+    if dec == "." { s } else { s.replace('.', &dec) }
 }
 
 fn fmt_date(t: SystemTime) -> String {
@@ -2168,85 +2190,200 @@ impl App {
     // ------------------------------------------------------------ 4 done
 
     fn done(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().id_salt("donepage").auto_shrink([false, false]).show(ui, |ui| {
+            ui.set_width(ui.available_width() - 16.0);
+            self.done_page(ui);
+        });
+    }
+
+    fn done_page(&mut self, ui: &mut egui::Ui) {
+        let tops: Vec<PathBuf> = match &self.result {
+            Some(r) => r.reports.iter().filter(|r| !r.zip_path.as_os_str().is_empty()).map(|r| r.top.clone()).collect(),
+            None => return,
+        };
+        for t in &tops {
+            self.want_preview(t);
+        }
+        let mut go_find = false;
         let Some(res) = &self.result else { return };
-        let packed: Vec<&Report> = res.reports.iter().filter(|r| r.zip_path.as_os_str().len() > 0).collect();
+        let packed: Vec<&Report> = res.reports.iter().filter(|r| !r.zip_path.as_os_str().is_empty()).collect();
         let not_packed = res.reports.len() - packed.len();
         let files: usize = packed.iter().map(|r| r.included.len() + r.drawings.len()).sum();
         let bytes: u64 = packed.iter().map(|r| r.bytes).sum();
         let secs = self.progress.started.elapsed().as_secs_f64();
+        let roots = self.roots.clone();
 
+        // Title: what happened, with the numbers and where it went.
         ui.spacing_mut().item_spacing.y = 0.0;
-        let (ok_col, title) = if let Some(e) = &self.error {
-            (pal().RED, tf("done.failed", &[("error", e)]))
+        let title = if let Some(e) = &self.error {
+            tf("done.failed", &[("error", e)])
         } else if res.stopped {
-            (Color32::from_rgb(0xf1, 0xc2, 0x1b), tn("done.stopped", packed.len(), &[]))
+            tn("done.stopped", packed.len(), &[])
         } else {
-            (pal().GREEN, tn("done.ready", packed.len(), &[]))
+            tn("done.title", packed.len(), &[])
         };
-        let banner = egui::Frame::new().fill(pal().LAYER).inner_margin(Margin { left: 16, right: 16, top: 16, bottom: 16 }).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_top(|ui| {
-                let (ir, _) = ui.allocate_exact_size(Vec2::new(24.0, 40.0), Sense::hover());
-                if self.error.is_some() || res.stopped {
-                    icon_warn(ui.painter(), Pos2::new(ir.center().x, ir.top() + 20.0), 10.0);
-                } else {
-                    icon_check(ui.painter(), Pos2::new(ir.center().x, ir.top() + 20.0), 10.0, pal().GREEN);
-                }
+        ui.horizontal_top(|ui| {
+            let (ir, _) = ui.allocate_exact_size(Vec2::new(32.0, 40.0), Sense::hover());
+            let c = Pos2::new(ir.center().x, ir.top() + 18.0);
+            if self.error.is_some() || res.stopped {
+                icon_warn(ui.painter(), c, 14.0);
+            } else {
+                icon_check(ui.painter(), c, 14.0, pal().GREEN);
+            }
+            ui.add_space(12.0);
+            ui.vertical(|ui| {
+                ui.label(rt(title, light(28.0), pal().TEXT));
                 ui.add_space(8.0);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(rt(title, light(28.0), pal().TEXT));
-                    let mut msg = tf("done.summary", &[("files", &tn("details.files", files, &[])), ("size", &fmt_bytes(bytes)), ("time", &fmt_secs(secs))]);
-                    if not_packed > 0 {
-                        msg += &format!(" {}", tn("done.not_packed", not_packed, &[]));
-                    }
-                    ui.label(rt(msg, sans(14.0), pal().TEXT2));
+                let mut job = LayoutJob::default();
+                let sum = tf("done.summary", &[("files", &tn("details.files", files, &[])), ("size", &fmt_bytes(bytes)), ("time", &fmt_secs(secs))]);
+                job.append(&format!("{sum} {} ", t("done.saved_in")), 0.0, egui::TextFormat::simple(sans(14.0), pal().TEXT2));
+                if let Some(d) = &res.run_dir {
+                    job.append(&d.display().to_string(), 0.0, egui::TextFormat::simple(mono(12.0), pal().TEXT));
+                }
+                job.wrap.max_width = ui.available_width();
+                ui.label(job);
+            });
+        });
+        ui.add_space(24.0);
+
+        // Assemblies that were not packed, and how to get them packed.
+        if not_packed > 0 {
+            egui::Frame::new().fill(pal().WARN_BG).inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_top(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(16.0, 20.0), Sense::hover());
+                    let c = r.center();
+                    ui.painter().circle_filled(c, 7.0, Color32::from_rgb(0xf1, 0xc2, 0x1b));
+                    ui.painter().line_segment([Pos2::new(c.x, c.y - 3.5), Pos2::new(c.x, c.y + 1.0)], Stroke::new(1.6, Color32::from_rgb(0x16, 0x16, 0x16)));
+                    ui.painter().circle_filled(Pos2::new(c.x, c.y + 3.5), 1.0, Color32::from_rgb(0x16, 0x16, 0x16));
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.label(rt(tn("done.warn", not_packed, &[]), semi(14.0), pal().TEXT));
+                        let msg = match top_missing_folder(res) {
+                            Some(d) => tf("done.top_dir", &[("dir", &d)]),
+                            None => t("done.add_missing"),
+                        };
+                        ui.add(egui::Label::new(rt(msg, sans(14.0), pal().TEXT)).wrap());
+                        let l = ui.add(egui::Label::new(rt(t("done.goto_find"), sans(14.0), pal().LINK)).sense(Sense::click()));
+                        if l.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            go_find = true;
+                        }
+                    });
                 });
             });
-        });
-        let br = banner.response.rect;
-        ui.painter().line_segment([br.left_top() + Vec2::new(1.5, 0.0), br.left_bottom() + Vec2::new(1.5, 0.0)], Stroke::new(3.0, ok_col));
-        ui.add_space(16.0);
-        ui.spacing_mut().item_spacing.x = 16.0;
-        let card = |ui: &mut egui::Ui, title: &str, body: &mut dyn FnMut(&mut egui::Ui)| {
-            egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 8.0;
-                ui.label(rt(title, semi(16.0), pal().TEXT));
-                body(ui);
-            });
-        };
+            ui.add_space(SECTION_GAP);
+        }
+
+        // One row per zip.
+        if !packed.is_empty() {
+            section(ui, &t("done.zips"), &t("done.zips_help"), |_| {});
+            let w = ui.available_width();
+            let show = t("done.show");
+            let show_w = ui.painter().layout_no_wrap(show.clone(), sans(14.0), pal().LINK).size().x;
+            for r in &packed {
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 64.0), Sense::hover());
+                let p = ui.painter();
+                p.rect_filled(rect, CornerRadius::ZERO, pal().LAYER);
+                p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER));
+                let th = Rect::from_min_size(Pos2::new(rect.left() + 16.0, rect.top() + 8.0), Vec2::new(64.0, 48.0));
+                p.rect_filled(th, CornerRadius::ZERO, pal().BG);
+                if let Some(Some(tex)) = self.previews.get(&r.top) {
+                    p.image(tex.id(), th, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                }
+                let right = rect.right() - 16.0;
+                let c_show = right - show_w;
+                let c_tag = c_show - 24.0 - 150.0;
+                let c_size = c_tag - 16.0 - 72.0;
+                let c_files = c_size - 16.0 - 72.0;
+                let x = th.right() + 16.0;
+                let name = r.zip_path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                paint_text(p, Pos2::new(x, rect.top() + 14.0), Align2::LEFT_TOP, &name, sans(14.0), pal().TEXT, c_files - x - 16.0);
+                let folder = r.top.parent().map(|d| pack::rel_to(&roots, d)).unwrap_or_default();
+                paint_text(p, Pos2::new(x, rect.top() + 34.0), Align2::LEFT_TOP, &folder, sans(12.0), pal().TEXT2, c_files - x - 16.0);
+                let cy = rect.center().y;
+                p.text(Pos2::new(c_files, cy), Align2::LEFT_CENTER, tn("details.files", r.included.len() + r.drawings.len(), &[]), mono(12.0), pal().TEXT);
+                p.text(Pos2::new(c_size, cy), Align2::LEFT_CENTER, fmt_bytes(r.bytes), mono(12.0), pal().TEXT);
+                let (tag, col) = status_tag(r);
+                paint_tag(p, Pos2::new(c_tag, cy), &tag, col);
+                let lr = Rect::from_min_size(Pos2::new(c_show, cy - 10.0), Vec2::new(show_w, 20.0));
+                let resp = ui.interact(lr, ui.make_persistent_id(("show", &r.zip_path)), Sense::click());
+                let col = if resp.hovered() { pal().TEXT } else { pal().LINK };
+                ui.painter().text(lr.left_center(), Align2::LEFT_CENTER, &show, sans(14.0), col);
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    reveal(&r.zip_path);
+                }
+            }
+            ui.add_space(SECTION_GAP);
+        }
+
+        // The report and the next steps, side by side.
         let pg = self.format == pack::Format::PackAndGo;
+        let mut open_pdf: Option<PathBuf> = None;
+        ui.spacing_mut().item_spacing.x = 16.0;
         ui.columns(2, |cols| {
-            card(&mut cols[0], &t("done.saved_in"), &mut |ui| {
-                if let Some(d) = &res.run_dir {
-                    ui.label(rt(d.display().to_string(), mono(12.0), pal().TEXT));
+            let card = |ui: &mut egui::Ui, title: &str, body: &mut dyn FnMut(&mut egui::Ui)| {
+                egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 12.0;
+                    ui.label(rt(title, semi(16.0), pal().TEXT));
+                    body(ui);
+                });
+            };
+            card(&mut cols[0], &t("done.report"), &mut |ui| {
+                match (&res.pdf, &res.pdf_error) {
+                    (Some((path, pages)), _) => {
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(Vec2::new(32.0, 40.0), Sense::hover());
+                            pdf_icon(ui.painter(), r);
+                            ui.add_space(12.0);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 4.0;
+                                ui.label(rt(path.file_name().unwrap_or_default().to_string_lossy(), mono(12.0), pal().TEXT));
+                                ui.add(egui::Label::new(rt(tn("done.report_pages", *pages, &[]), sans(12.0), pal().TEXT2)).wrap());
+                            });
+                        });
+                        let l = ui.add(egui::Label::new(rt(t("done.open_report"), sans(14.0), pal().LINK)).sense(Sense::click()));
+                        if l.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            open_pdf = Some(path.clone());
+                        }
+                        ui.label(rt(t("done.report_text"), sans(12.0), pal().TEXT2));
+                    }
+                    (None, Some(e)) => {
+                        ui.add(egui::Label::new(rt(tf("done.report_failed", &[("error", e)]), sans(14.0), pal().TEXT2)).wrap());
+                    }
+                    (None, None) => {
+                        ui.label(rt("export_report.txt", mono(12.0), pal().TEXT));
+                    }
                 }
-                let mut list = String::new();
-                for r in packed.iter().take(4) {
-                    list += &format!("{}\n", r.zip_path.file_name().unwrap_or_default().to_string_lossy());
-                }
-                if packed.len() > 4 {
-                    list += &format!("{}\n", tf("done.more_zips", &[("n", &(packed.len() - 4))]));
-                }
-                list += "export_report.txt";
-                ui.label(rt(list, mono(12.0), pal().TEXT2));
-                ui.add(egui::Label::new(rt(t("done.report_text"), sans(14.0), pal().TEXT2)).wrap());
             });
-            let (title, text) = if pg { (t("done.next_pg"), t("done.pack_and_go_text")) } else { (t("done.next_flat"), t("done.before_text")) };
-            card(&mut cols[1], &title, &mut |ui| {
-                ui.add(egui::Label::new(rt(&text, sans(14.0), pal().TEXT2)).wrap());
+            card(&mut cols[1], &t("done.next"), &mut |ui| {
+                let steps: Vec<(String, String)> = if pg {
+                    vec![(t("done.pg.1.title"), t("done.pg.1.text")), (t("done.pg.2.title"), t("done.pg.2.text"))]
+                } else {
+                    vec![(t("done.flat.1.title"), t("done.flat.1.text")), (t("done.flat.2.title"), t("done.flat.2.text"))]
+                };
+                let steps = steps.into_iter().chain(std::iter::once((t("done.send.title"), t("done.send.text"))));
+                for (i, (h, txt)) in steps.enumerate() {
+                    ui.horizontal_top(|ui| {
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+                        ui.painter().circle_filled(r.center(), 12.0, pal().BORDER);
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, (i + 1).to_string(), semi(12.0), pal().TEXT);
+                        ui.add_space(12.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.label(rt(h, semi(14.0), pal().TEXT));
+                            ui.add(egui::Label::new(rt(txt, sans(14.0), pal().TEXT2)).wrap());
+                        });
+                    });
+                }
             });
         });
-        if not_packed > 0 {
-            ui.add_space(16.0);
-            let msg = match top_missing_folder(res) {
-                Some(d) => tf("done.top_dir", &[("dir", &d)]),
-                None => t("done.add_missing"),
-            };
-            card(ui, &tn("done.other", not_packed, &[]), &mut |ui| {
-                ui.add(egui::Label::new(rt(&msg, sans(14.0), pal().TEXT2)).wrap());
-            });
+        if let Some(p) = open_pdf {
+            open_path(&p);
+        }
+        if go_find {
+            self.stage = Stage::Check;
         }
     }
 
@@ -2257,7 +2394,7 @@ impl App {
             self.stage = Stage::Select;
         }
         let (dir, rep) = match &self.result {
-            Some(r) => (r.run_dir.clone(), r.report_path.clone()),
+            Some(r) => (r.run_dir.clone(), r.pdf.as_ref().map(|p| p.0.clone()).or_else(|| r.report_path.clone())),
             None => (None, None),
         };
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2360,6 +2497,31 @@ fn unix_now() -> u64 {
 fn update_due() -> bool {
     let last = load_setting("last_update_check.txt").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
     unix_now().saturating_sub(last) > 20 * 3600
+}
+
+/// Opens the folder with the file selected where the system can.
+fn reveal(p: &Path) {
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg("-R").arg(p).spawn();
+    #[cfg(windows)]
+    let _ = std::process::Command::new("explorer").arg(format!("/select,{}", p.display())).spawn();
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    if let Some(d) = p.parent() {
+        open_path(d);
+    }
+}
+
+/// A page with a folded corner and a red "PDF" band.
+fn pdf_icon(p: &egui::Painter, r: Rect) {
+    let (x, y) = (r.left(), r.top());
+    let edge = Stroke::new(1.0, pal().TEXT2);
+    let pts = vec![Pos2::new(x + 2.0, y + 1.0), Pos2::new(x + 22.0, y + 1.0), Pos2::new(x + 30.0, y + 9.0), Pos2::new(x + 30.0, y + 39.0), Pos2::new(x + 2.0, y + 39.0)];
+    p.add(egui::Shape::convex_polygon(pts, Color32::WHITE, edge));
+    p.line_segment([Pos2::new(x + 22.0, y + 1.0), Pos2::new(x + 22.0, y + 9.0)], edge);
+    p.line_segment([Pos2::new(x + 22.0, y + 9.0), Pos2::new(x + 30.0, y + 9.0)], edge);
+    let band = Rect::from_min_size(Pos2::new(x + 6.0, y + 24.0), Vec2::new(20.0, 10.0));
+    p.rect_filled(band, CornerRadius::ZERO, Color32::from_rgb(0xda, 0x1e, 0x28));
+    p.text(band.center(), Align2::CENTER_CENTER, "PDF", semi(7.0), Color32::WHITE);
 }
 
 fn open_path(p: &Path) {

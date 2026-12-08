@@ -162,6 +162,10 @@ pub struct RunResult {
     pub skipped_sub: Vec<PathBuf>,
     /// The user stopped packing before every zip was written.
     pub stopped: bool,
+    /// The PDF report and its number of pages (written by the app).
+    pub pdf: Option<(PathBuf, usize)>,
+    /// Why the PDF report could not be written.
+    pub pdf_error: Option<String>,
 }
 
 impl RunResult {
@@ -220,7 +224,7 @@ pub fn check(roots: &[PathBuf], tops: &[PathBuf], top_only: bool, format: Format
     if format == Format::PackAndGo {
         add_drawings(&index, &mut reports, ev);
     }
-    RunResult { run_dir: None, report_path: None, reports, skipped_sub, stopped: false }
+    RunResult { run_dir: None, report_path: None, reports, skipped_sub, stopped: false, pdf: None, pdf_error: None }
 }
 
 /// Finds the drawings that show any file in each report and adds them.

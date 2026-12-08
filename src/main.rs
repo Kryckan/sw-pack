@@ -16,6 +16,8 @@ mod gui;
 #[cfg(feature = "gui")]
 mod i18n;
 #[cfg(feature = "gui")]
+mod pdfreport;
+#[cfg(feature = "gui")]
 mod update;
 
 use std::path::PathBuf;
