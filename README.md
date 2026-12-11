@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  Free. Version 0.9.0. Mac with an Intel chip, Windows on ARM or Linux? See <a href="#linux-and-all-other-files">all downloads</a>.<br>
+  Version 0.9.0. Mac with an Intel chip, Windows on ARM or Linux? See <a href="#linux-and-all-other-files">all downloads</a>.<br>
   The first time you open it, your computer asks if you trust it: <a href="#download-and-install">here is what to click</a>.
 </p>
 
