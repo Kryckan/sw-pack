@@ -173,13 +173,19 @@ jobs:
           fi
           echo "VERSION=$V" >> "$GITHUB_ENV"
           grep -q "^## \[$V\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $V"; exit 1; }
+          n=$(grep -c "releases/download/v$V/SW-Pack-$V-" README.md || true)
+          [ "$n" -ge 6 ] || { echo "README.md download links do not point to v$V ($n found): update them"; exit 1; }
           awk -v v="$V" '
             /^## \[/ { if (on) exit; if (index($0, "[" v "]")) { on = 1; next } }
             on { print }
           ' CHANGELOG.md > notes.md
           cat >> notes.md <<'NOTES'
 
-          ### Downloads
+          ### Download
+
+          **Not sure which file?** Most Windows PCs: `SW-Pack-__V__-Windows-x64.exe`. Mac with Apple M1 or later: `SW-Pack-__V__-macOS-AppleSilicon.zip`. The files are listed under **Assets** below; click one to download it.
+
+          The first time you open SW Pack, Windows or macOS warns you because the app is not signed with a paid certificate. **[Step-by-step help with pictures](https://github.com/Kryckan/sw-pack#download-and-install)**.
 
           | System | File |
           |---|---|
@@ -190,7 +196,7 @@ jobs:
           | Linux, Debian and Ubuntu | `SW-Pack-__V__-Linux-x86_64.deb` |
           | Linux, any distribution | `SW-Pack-__V__-Linux-x86_64.AppImage` |
 
-          The apps are not signed. On a Mac, right-click SW Pack and choose Open the first time. On Windows, choose More info, then Run anyway.
+          Windows: if *Windows protected your PC* appears, click **More info**, then **Run anyway**. Mac: click **Done**, then **System Settings → Privacy & Security → Open Anyway**.
           NOTES
           sed -i 's/^          //' notes.md
           sed -i "s/__V__/$V/g" notes.md

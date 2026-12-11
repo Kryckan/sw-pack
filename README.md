@@ -10,7 +10,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kryckan/sw-pack/releases/latest"><b>Download</b></a> ·
+  <a href="https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-Windows-x64.exe"><img src="docs/buttons/download-windows.svg" width="300" alt="Download for Windows"></a>
+  &nbsp;
+  <a href="https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-macOS-AppleSilicon.zip"><img src="docs/buttons/download-mac.svg" width="300" alt="Download for Mac (Apple M1 or later)"></a>
+</p>
+
+<p align="center">
+  Free. Version 0.8.0. Mac with an Intel chip, Windows on ARM or Linux? See <a href="#linux-and-all-other-files">all downloads</a>.<br>
+  The first time you open it, your computer asks if you trust it: <a href="#download-and-install">here is what to click</a>.
+</p>
+
+<p align="center">
   <a href="#how-to-use-it">How to use it</a> ·
   <a href="#command-line">Command line</a> ·
   <a href="CHANGELOG.md">Changelog</a>
@@ -58,51 +68,78 @@ and where SolidWorks last saw it.
   each file.
 - **macOS, Windows and Linux.** English, Swedish and German. Light and dark mode.
 
-## Download
+## Download and install
 
-Get the newest version from **[Releases](https://github.com/Kryckan/sw-pack/releases/latest)**.
+SW Pack is free. There is nothing to sign up for and no installer to click
+through. Pick your computer below and follow the steps; it takes about a minute.
 
-The version is in each file name, for example `SW-Pack-0.8.0-Windows-x64.exe`.
+### Windows
 
-| System | File |
-|---|---|
-| macOS, Apple silicon (M1 and later) | `SW-Pack-<version>-macOS-AppleSilicon.zip` |
-| macOS, Intel | `SW-Pack-<version>-macOS-Intel.zip` |
-| Windows, x64 (most PCs) | `SW-Pack-<version>-Windows-x64.exe` |
-| Windows, ARM64 | `SW-Pack-<version>-Windows-ARM64.exe` |
-| Linux, Debian and Ubuntu | `SW-Pack-<version>-Linux-x86_64.deb` |
-| Linux, any distribution | `SW-Pack-<version>-Linux-x86_64.AppImage` |
+<a href="https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-Windows-x64.exe"><img src="docs/buttons/download-windows.svg" width="300" alt="Download for Windows"></a>
 
-### First start
+1. Click the blue button. Your browser saves **SW-Pack-0.8.0-Windows-x64.exe**
+   in your **Downloads** folder.
+2. Move the file to where you want to keep it, for example the Desktop.
+   It is the whole program; there is nothing to install.
+3. Double-click it. The first time, Windows may show a blue box that says
+   **Windows protected your PC**. Click **More info**, then **Run anyway**.
+   Windows only asks this once.
 
-The apps are not signed with a paid certificate, so the system warns the first
-time. SW Pack is open source and built by GitHub Actions from this repository;
-you only need to allow it once.
+Your browser may also say the file *is not commonly downloaded*. Choose
+**Keep** (in Edge: click **…** next to the file, then **Keep**).
 
-**macOS 15 Sequoia and later**
+### Mac
 
-1. Unzip and move **SW Pack** to Applications, then open it. macOS says it
-   *could not verify "SW Pack.app"*. Click **Done** (not Move to Bin).
-2. Open **System Settings → Privacy & Security**, scroll down to **Security**,
+**Which Mac do I have?** Click the Apple menu → **About This Mac**. If it
+says **Chip: Apple M1** (or M2, M3, M4 …), use the blue button. If it says
+**Processor: … Intel**, use the Intel download below it.
+
+<a href="https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-macOS-AppleSilicon.zip"><img src="docs/buttons/download-mac.svg" width="300" alt="Download for Mac (Apple M1 or later)"></a>
+
+Mac with an Intel chip: [download for Intel Macs](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-macOS-Intel.zip)
+
+1. Click the download. Safari unzips it for you; in your **Downloads** folder
+   you now have **SW Pack**. (Other browsers: double-click the zip first.)
+2. Drag **SW Pack** into your **Applications** folder and open it.
+3. The first time, macOS says it *could not verify "SW Pack.app"*.
+   Click **Done** (not Move to Bin).
+4. Open **System Settings → Privacy & Security**, scroll down to **Security**,
    and click **Open Anyway** next to *"SW Pack.app" was blocked*. Enter your
    password.
 
    <img src="docs/screenshots/macos-open-anyway.png" width="620" alt="System Settings, Privacy &amp; Security: &quot;SW Pack.app&quot; was blocked to protect your Mac, with an Open Anyway button">
 
-3. Open SW Pack again and choose **Open Anyway**. From then on it opens normally.
+5. Open SW Pack again and click **Open Anyway**. From now on it opens like any
+   other app.
 
-Right-click → **Open** no longer skips the check since macOS 15. On macOS 14
-and older it still works. Prefer Terminal? This does the same:
+On macOS 14 and older, right-click SW Pack, choose **Open**, then **Open**
+again. Prefer Terminal? This does the same:
 `xattr -dr com.apple.quarantine "/Applications/SW Pack.app"`
 
-**Windows**
+### Why does my computer warn me?
 
-If *Windows protected your PC* appears, click **More info**, then **Run anyway**.
+Apple and Microsoft warn about every app that is not signed with a paid
+certificate, not because something is wrong with it. SW Pack is open source:
+anyone can read the code in this repository, and every download is built from
+it by GitHub. SW Pack only reads your SolidWorks files and never changes them.
 
-**Linux**
+### Linux and all other files
 
-Install the `.deb` with `sudo apt install ./SW-Pack-<version>-Linux-x86_64.deb`,
+| System | File |
+|---|---|
+| Windows, x64 (most PCs) | [SW-Pack-0.8.0-Windows-x64.exe](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-Windows-x64.exe) |
+| Windows on ARM (for example Surface Pro X) | [SW-Pack-0.8.0-Windows-ARM64.exe](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-Windows-ARM64.exe) |
+| Mac, Apple M1 and later | [SW-Pack-0.8.0-macOS-AppleSilicon.zip](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-macOS-AppleSilicon.zip) |
+| Mac, Intel | [SW-Pack-0.8.0-macOS-Intel.zip](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-macOS-Intel.zip) |
+| Linux, Debian and Ubuntu | [SW-Pack-0.8.0-Linux-x86_64.deb](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-Linux-x86_64.deb) |
+| Linux, any distribution | [SW-Pack-0.8.0-Linux-x86_64.AppImage](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-Linux-x86_64.AppImage) |
+
+On Linux, install the `.deb` with `sudo apt install ./SW-Pack-0.8.0-Linux-x86_64.deb`,
 or make the AppImage executable (`chmod +x`) and run it.
+
+Older versions and what changed are on the
+[Releases page](https://github.com/Kryckan/sw-pack/releases). SW Pack tells you
+when a new version is out (see [Updates](#updates)).
 
 ## How to use it
 

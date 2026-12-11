@@ -6,6 +6,12 @@ All notable changes to SW Pack. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Download is easier for people new to GitHub: big download buttons for
+  Windows and Mac that start the download at once, step-by-step install help
+  for each system, and clearer release notes.
+
 ## [0.8.0] - 2026-12-11
 
 ### Added
