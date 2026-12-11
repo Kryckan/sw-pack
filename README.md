@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/select.png" width="820" alt="Step 1, Folder: the folder with the assemblies and how many were found">
+  <img src="docs/screenshots/choose.png" width="820" alt="Step 3, Choose: the folders to look in, filters, and the list of assemblies with tick boxes, pictures, status and when each was last packed">
 </p>
 
 ---
@@ -38,7 +38,7 @@ and where SolidWorks last saw it.
 - **No SolidWorks needed.** SW Pack reads the files directly. Your files are
   only read, never changed.
 - **Looks only where you say.** It starts in the folder with your assemblies.
-  If parts are missing, add the folders they are in, such as a part library;
+  If files are missing, add the folders they are in, such as a part library;
   SW Pack remembers them and looks nowhere else.
 - **Check first, then choose.** SW Pack checks every assembly in the folder,
   then you filter the list (complete, missing files, never packed, changed
@@ -62,7 +62,7 @@ and where SolidWorks last saw it.
 
 Get the newest version from **[Releases](https://github.com/Kryckan/sw-pack/releases/latest)**.
 
-The version is in each file name, for example `SW-Pack-0.6.0-Windows-x64.exe`.
+The version is in each file name, for example `SW-Pack-0.8.0-Windows-x64.exe`.
 
 | System | File |
 |---|---|
@@ -98,8 +98,11 @@ and older it still works. Prefer Terminal? This does the same:
 **Windows**
 
 If *Windows protected your PC* appears, click **More info**, then **Run anyway**.
-- **Linux:** install the `.deb` with `sudo apt install ./SW-Pack-<version>-Linux-x86_64.deb`,
-  or make the AppImage executable (`chmod +x`) and run it.
+
+**Linux**
+
+Install the `.deb` with `sudo apt install ./SW-Pack-<version>-Linux-x86_64.deb`,
+or make the AppImage executable (`chmod +x`) and run it.
 
 ## How to use it
 
@@ -109,7 +112,8 @@ SW Pack walks you through five steps. Click a step at the top to go back to it.
 folders.
 
 **2. Check.** SW Pack reads every assembly in the folder and its subfolders and
-looks up every file each one uses. Nothing is written yet.
+looks up every file each one uses. Nothing is written yet. With hundreds of
+assemblies this can take a while.
 
 **3. Choose.** The page title tells you the result, for example "1 of 4
 assemblies miss files". If files are missing, click **Add folder** and
@@ -119,7 +123,12 @@ missing files. Filter the list by status, by whether and when it was packed
 before, by when it changed, by size or by name, and tick what to pack. By
 default only top assemblies are listed, and the complete ones are ticked.
 Click a row to see what is in the zip and what is missing, and click a picture
-to see it large.
+to see it large (Esc closes it).
+
+The **Packed** column shows when an assembly was last packed, or **Changed
+since** when one of its files changed after that. The history is kept in
+`pack_history.txt` in the settings folder (see [Languages](#languages) for
+where that is); delete the file to start over.
 
 <p align="center">
   <img src="docs/screenshots/check-dark.png" width="820" alt="Step 3 in dark mode: the folders to look in, the filters, and the list of assemblies with tick boxes, status and when each was packed">
@@ -128,17 +137,18 @@ to see it large.
 **4. Pack.** Before anything is written, choose the zip format, **Flat** (for
 Onshape and similar) or **Pack and Go**, see what each zip is called and where
 it will be saved. Rename a zip if you need to; each starts with the assembly's
-file name. Then press **Pack**.
+file name. An assembly you ticked even though files are missing is packed
+without them, and its row says what is missing. Then press **Pack**.
 You see each file as it is added and how long is left. You can stop at any
 time; finished zips are kept.
 
 **5. Done.** Every run gets its own folder, named with the date and time, with
 one zip per assembly, a PDF report (in the app's language) and
-`export_report.txt`. The page lists each zip with its picture, says what was
-not packed and how to fix it, and what to do next.
+`export_report.txt`. The page lists each zip with its picture, size and status
+and a link to show it in its folder, then the report and what to do next.
 
 <p align="center">
-  <img src="docs/screenshots/done.png" width="820" alt="The Done step: three zips are ready, one assembly was not packed because files are missing, the list of zips, the report and the next steps">
+  <img src="docs/screenshots/done.png" width="820" alt="The Done step: two zips are ready, the list of zips with pictures, the PDF report and the next steps">
 </p>
 
 <p align="center">
@@ -160,7 +170,7 @@ found by reading every drawing in the search folders and keeping the ones that
 show the assembly or any of its parts.
 
 <p align="center">
-  <img src="docs/screenshots/pack-and-go-sv.png" width="820" alt="Step 4 in Swedish: Pack and Go chosen, the zip name and where to save">
+  <img src="docs/screenshots/pack-and-go-sv.png" width="820" alt="Step 4 in Swedish: Pack and Go chosen, the zips to pack with their names, and where to save">
 </p>
 
 ## Command line
@@ -257,7 +267,7 @@ To try it without your own files, make a set of invented demo files:
 ```sh
 pip install pillow
 python3 tests/demo/make_demo.py /tmp/demo
-# then choose /tmp/demo/Projects, check, and add "/tmp/demo/Shared library" in step 3
+# then choose /tmp/demo/Projects, press Check, and add "/tmp/demo/Shared library" in step 3
 ```
 
 Every push builds and tests on all platforms. To publish a release, set the
