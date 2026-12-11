@@ -22,6 +22,7 @@ pub struct Reference {
 }
 
 pub struct Section {
+    #[allow(dead_code)]
     pub name: String,
     pub data: Vec<u8>,
 }
@@ -33,6 +34,12 @@ fn u32_at(b: &[u8], i: usize) -> Option<usize> {
 
 /// All sections of the file that could be read.
 pub fn sections(b: &[u8]) -> Vec<Section> {
+    sections_where(b, |_| true)
+}
+
+/// The sections whose name passes `want`; the others are skipped without
+/// being unpacked.
+pub fn sections_where(b: &[u8], want: impl Fn(&str) -> bool) -> Vec<Section> {
     let mut out = Vec::new();
     let mut i = 0;
     while i + MARKER.len() <= b.len() {
@@ -60,6 +67,10 @@ pub fn sections(b: &[u8]) -> Vec<Section> {
         if !name.chars().all(|c| (' '..='~').contains(&c)) {
             continue;
         }
+        if !want(&name) {
+            i = data_end;
+            continue;
+        }
         let raw = &b[data_start..data_end];
         let data = if csz == usz {
             raw.to_vec()
@@ -78,18 +89,18 @@ pub fn sections(b: &[u8]) -> Vec<Section> {
 
 /// The 640x480 picture SolidWorks saves in the file, as PNG bytes.
 pub fn preview_png(bytes: &[u8]) -> Option<Vec<u8>> {
-    sections(bytes)
+    sections_where(bytes, |n| n == "PreviewPNG")
         .into_iter()
-        .filter(|s| s.name == "PreviewPNG" && s.data.starts_with(b"\x89PNG"))
+        .filter(|s| s.data.starts_with(b"\x89PNG"))
         .max_by_key(|s| s.data.len())
         .map(|s| s.data)
 }
 
-fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+pub(crate) fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-fn xml_unescape(s: &str) -> String {
+pub(crate) fn xml_unescape(s: &str) -> String {
     static NUM: OnceLock<Regex> = OnceLock::new();
     let num = NUM.get_or_init(|| Regex::new(r"&#(x[0-9a-fA-F]+|[0-9]+);").unwrap());
     let s = num.replace_all(s, |c: &regex::Captures| {
@@ -131,7 +142,6 @@ pub fn read_references(bytes: &[u8]) -> ReadResult {
     static SWFILE: OnceLock<Regex> = OnceLock::new();
     let swfile = SWFILE.get_or_init(|| Regex::new(r#"<swFile\b[^>]*?\bswPath="([^"]*)""#).unwrap());
 
-    let secs = sections(bytes);
     let mut refs: Vec<Reference> = Vec::new();
     let push = |p: String, refs: &mut Vec<Reference>| {
         if has_sw_extension(&p) && !is_virtual(&p) && !refs.iter().any(|r| r.saved_path == p) {
@@ -139,7 +149,8 @@ pub fn read_references(bytes: &[u8]) -> ReadResult {
         }
     };
 
-    if let Some(tree) = secs.iter().find(|s| s.name == "swXmlContents/COMPINSTANCETREE") {
+    let tree = sections_where(bytes, |n| n == "swXmlContents/COMPINSTANCETREE");
+    if let Some(tree) = tree.iter().max_by_key(|s| s.data.len()) {
         let xml = String::from_utf8_lossy(&tree.data);
         // The first swFile is the document itself (possibly under an older name).
         for c in swfile.captures_iter(&xml).skip(1) {
@@ -150,6 +161,7 @@ pub fn read_references(bytes: &[u8]) -> ReadResult {
 
     // Fallback: look for file names in UTF-16 and 8-bit text, both in the
     // raw file and in every readable section.
+    let secs = sections(bytes);
     let mut blobs: Vec<&[u8]> = vec![bytes];
     blobs.extend(secs.iter().map(|s| s.data.as_slice()));
     for blob in blobs {

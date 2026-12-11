@@ -10,13 +10,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-Windows-x64.exe"><img src="docs/buttons/download-windows.svg" width="300" alt="Download for Windows"></a>
+  <a href="https://github.com/Kryckan/sw-pack/releases/download/v0.9.0/SW-Pack-0.9.0-Windows-x64.exe"><img src="docs/buttons/download-windows.svg" width="300" alt="Download for Windows"></a>
   &nbsp;
-  <a href="https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-macOS-AppleSilicon.zip"><img src="docs/buttons/download-mac.svg" width="300" alt="Download for Mac (Apple M1 or later)"></a>
+  <a href="https://github.com/Kryckan/sw-pack/releases/download/v0.9.0/SW-Pack-0.9.0-macOS-AppleSilicon.zip"><img src="docs/buttons/download-mac.svg" width="300" alt="Download for Mac (Apple M1 or later)"></a>
 </p>
 
 <p align="center">
-  Free. Version 0.8.0. Mac with an Intel chip, Windows on ARM or Linux? See <a href="#linux-and-all-other-files">all downloads</a>.<br>
+  Free. Version 0.9.0. Mac with an Intel chip, Windows on ARM or Linux? See <a href="#linux-and-all-other-files">all downloads</a>.<br>
   The first time you open it, your computer asks if you trust it: <a href="#download-and-install">here is what to click</a>.
 </p>
 
@@ -42,8 +42,9 @@ archive, or another CAD program such as Onshape, which imports a SolidWorks
 assembly from one flat zip.
 
 SW Pack reads each assembly, finds every file it references in the folders you
-point it to, and writes the zip for you. It tells you exactly what is missing
-and where SolidWorks last saw it.
+point it to, and writes the zip for you. It tells you exactly what is missing,
+and shows it: a picture, the size and how many are used, even when the file
+itself is nowhere to be found.
 
 - **No SolidWorks needed.** SW Pack reads the files directly. Your files are
   only read, never changed.
@@ -53,6 +54,11 @@ and where SolidWorks last saw it.
 - **Check first, then choose.** SW Pack checks every assembly in the folder,
   then you filter the list (complete, missing files, never packed, changed
   since packed, age, size, name) and tick what to pack, incomplete ones too.
+- **See what is missing.** Every missing file is shown with a picture, drawn
+  from the 3D graphics SolidWorks keeps inside the assembly, its outer size
+  and how many are used, largest first. A missing bolt and a missing
+  6-metre tank look very different, and that helps you decide whether to
+  pack anyway.
 - **Remembers what you packed**, and shows when each assembly was last packed
   or whether it changed since.
 - **Two zip formats.**
@@ -62,10 +68,10 @@ and where SolidWorks last saw it.
   - **Pack and Go:** folders kept, and the drawings of the assembly and its
     parts added.
 - **A report for every run**, as PDF and text. The PDF has an overview and one
-  page per package with its picture, the files in the zip and what is missing;
-  missing files are grouped by the folder they were last saved in.
+  page per package with its picture, the files in the zip, and every missing
+  file with its picture, size and count.
 - **Previews** of assemblies and parts, from the picture SolidWorks saves in
-  each file.
+  each file. Click any picture to see it large.
 - **macOS, Windows and Linux.** English, Swedish and German. Light and dark mode.
 
 ## Download and install
@@ -75,9 +81,9 @@ through. Pick your computer below and follow the steps; it takes about a minute.
 
 ### Windows
 
-<a href="https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-Windows-x64.exe"><img src="docs/buttons/download-windows.svg" width="300" alt="Download for Windows"></a>
+<a href="https://github.com/Kryckan/sw-pack/releases/download/v0.9.0/SW-Pack-0.9.0-Windows-x64.exe"><img src="docs/buttons/download-windows.svg" width="300" alt="Download for Windows"></a>
 
-1. Click the blue button. Your browser saves **SW-Pack-0.8.0-Windows-x64.exe**
+1. Click the blue button. Your browser saves **SW-Pack-0.9.0-Windows-x64.exe**
    in your **Downloads** folder.
 2. Move the file to where you want to keep it, for example the Desktop.
    It is the whole program; there is nothing to install.
@@ -94,9 +100,9 @@ Your browser may also say the file *is not commonly downloaded*. Choose
 says **Chip: Apple M1** (or M2, M3, M4 …), use the blue button. If it says
 **Processor: … Intel**, use the Intel download below it.
 
-<a href="https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-macOS-AppleSilicon.zip"><img src="docs/buttons/download-mac.svg" width="300" alt="Download for Mac (Apple M1 or later)"></a>
+<a href="https://github.com/Kryckan/sw-pack/releases/download/v0.9.0/SW-Pack-0.9.0-macOS-AppleSilicon.zip"><img src="docs/buttons/download-mac.svg" width="300" alt="Download for Mac (Apple M1 or later)"></a>
 
-Mac with an Intel chip: [download for Intel Macs](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-macOS-Intel.zip)
+Mac with an Intel chip: [download for Intel Macs](https://github.com/Kryckan/sw-pack/releases/download/v0.9.0/SW-Pack-0.9.0-macOS-Intel.zip)
 
 1. Click the download. Safari unzips it for you; in your **Downloads** folder
    you now have **SW Pack**. (Other browsers: double-click the zip first.)
@@ -127,14 +133,14 @@ it by GitHub. SW Pack only reads your SolidWorks files and never changes them.
 
 | System | File |
 |---|---|
-| Windows, x64 (most PCs) | [SW-Pack-0.8.0-Windows-x64.exe](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-Windows-x64.exe) |
-| Windows on ARM (for example Surface Pro X) | [SW-Pack-0.8.0-Windows-ARM64.exe](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-Windows-ARM64.exe) |
-| Mac, Apple M1 and later | [SW-Pack-0.8.0-macOS-AppleSilicon.zip](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-macOS-AppleSilicon.zip) |
-| Mac, Intel | [SW-Pack-0.8.0-macOS-Intel.zip](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-macOS-Intel.zip) |
-| Linux, Debian and Ubuntu | [SW-Pack-0.8.0-Linux-x86_64.deb](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-Linux-x86_64.deb) |
-| Linux, any distribution | [SW-Pack-0.8.0-Linux-x86_64.AppImage](https://github.com/Kryckan/sw-pack/releases/download/v0.8.0/SW-Pack-0.8.0-Linux-x86_64.AppImage) |
+| Windows, x64 (most PCs) | [SW-Pack-0.9.0-Windows-x64.exe](https://github.com/Kryckan/sw-pack/releases/download/v0.9.0/SW-Pack-0.9.0-Windows-x64.exe) |
+| Windows on ARM (for example Surface Pro X) | [SW-Pack-0.9.0-Windows-ARM64.exe](https://github.com/Kryckan/sw-pack/releases/download/v0.9.0/SW-Pack-0.9.0-Windows-ARM64.exe) |
+| Mac, Apple M1 and later | [SW-Pack-0.9.0-macOS-AppleSilicon.zip](https://github.com/Kryckan/sw-pack/releases/download/v0.9.0/SW-Pack-0.9.0-macOS-AppleSilicon.zip) |
+| Mac, Intel | [SW-Pack-0.9.0-macOS-Intel.zip](https://github.com/Kryckan/sw-pack/releases/download/v0.9.0/SW-Pack-0.9.0-macOS-Intel.zip) |
+| Linux, Debian and Ubuntu | [SW-Pack-0.9.0-Linux-x86_64.deb](https://github.com/Kryckan/sw-pack/releases/download/v0.9.0/SW-Pack-0.9.0-Linux-x86_64.deb) |
+| Linux, any distribution | [SW-Pack-0.9.0-Linux-x86_64.AppImage](https://github.com/Kryckan/sw-pack/releases/download/v0.9.0/SW-Pack-0.9.0-Linux-x86_64.AppImage) |
 
-On Linux, install the `.deb` with `sudo apt install ./SW-Pack-0.8.0-Linux-x86_64.deb`,
+On Linux, install the `.deb` with `sudo apt install ./SW-Pack-0.9.0-Linux-x86_64.deb`,
 or make the AppImage executable (`chmod +x`) and run it.
 
 Older versions and what changed are on the
@@ -155,12 +161,27 @@ assemblies this can take a while.
 **3. Choose.** The page title tells you the result, for example "1 of 4
 assemblies miss files". If files are missing, click **Add folder** and
 add the folders they are in, for example a shared part library; SW Pack checks
-again, remembers those folders, and shows where SolidWorks last saved the
-missing files. Filter the list by status, by whether and when it was packed
-before, by when it changed, by size or by name, and tick what to pack. By
-default only top assemblies are listed, and the complete ones are ticked.
-Click a row to see what is in the zip and what is missing, and click a picture
-to see it large (Esc closes it).
+again and remembers those folders. Filter the list by status, by whether and
+when it was packed before, by when it changed, by size or by name, and tick
+what to pack. By default only top assemblies are listed, and the complete ones
+are ticked. If files are missing, the **Status** column also shows the size of
+the largest one, for example "largest 6.5 m".
+
+Click a row to open it. It shows every file: first the missing ones, largest
+first, then every file in the zip. Each missing file has a picture, its outer
+size, how many times it is used, whether it is a part or a sub-assembly (and
+how many files that holds), its configuration, and, in grey, the folder it was
+last saved in on the computer where it was made. Show only those larger than
+50 mm or only sub-assemblies, or sort by name. Click a picture to see it large
+(Esc closes it).
+
+<p align="center">
+  <img src="docs/screenshots/missing.png" width="820" alt="An opened row in step 3: the assembly's picture, a summary that 2 files are missing and the largest is 320 mm, then the missing files with pictures, size and count, and the files in the zip">
+</p>
+
+The pictures of missing files are drawn by SW Pack from the 3D graphics
+SolidWorks keeps inside the assembly for every part it uses. They are plain
+grey and show the shape as it was when the assembly was last saved.
 
 The **Packed** column shows when an assembly was last packed, or **Changed
 since** when one of its files changed after that. The history is kept in
@@ -168,7 +189,7 @@ since** when one of its files changed after that. The history is kept in
 where that is); delete the file to start over.
 
 <p align="center">
-  <img src="docs/screenshots/check-dark.png" width="820" alt="Step 3 in dark mode: the folders to look in, the filters, and the list of assemblies with tick boxes, status and when each was packed">
+  <img src="docs/screenshots/check-dark.png" width="820" alt="Step 3 in dark mode: the folders to look in, the filters, and the list of assemblies with tick boxes, status with the largest missing size, and when each was packed">
 </p>
 
 **4. Pack.** Before anything is written, choose the zip format, **Flat** (for
@@ -185,11 +206,11 @@ one zip per assembly, a PDF report (in the app's language) and
 and a link to show it in its folder, then the report and what to do next.
 
 <p align="center">
-  <img src="docs/screenshots/done.png" width="820" alt="The Done step: two zips are ready, the list of zips with pictures, the PDF report and the next steps">
+  <img src="docs/screenshots/done.png" width="820" alt="The Done step: three zips are ready in Pack and Go format, the list of zips with pictures, the PDF report and the next steps">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/report.png" width="820" alt="The PDF report: the overview page with the packages and the missing files, and the page of one package with its picture and the files in its zip">
+  <img src="docs/screenshots/report.png" width="820" alt="The PDF report: the overview page with the packages, and the page of one package with its picture, its missing files with pictures, size and count, and the files in its zip">
 </p>
 
 ### Importing into Onshape
@@ -245,9 +266,17 @@ whose folder names match the saved path best, then the one closest to the
 assembly. Older files without that list are scanned for file names instead, and
 the report marks them so you can check the result.
 
+The same list holds the outer size of every component, its configuration and
+where each copy sits. SolidWorks also keeps the 3D graphics (triangles) of
+every part inside the assembly, so that it can show the assembly before the
+parts are loaded. SW Pack draws missing files from those graphics, and puts a
+missing sub-assembly together from its parts.
+
 The report sections:
 
 - **Missing:** referenced, but no file with that name is in any search folder.
+  Listed largest first, with the outer size and count stored in the assembly
+  and the folder it was last saved in.
 - **Ambiguous:** several *different* files fit equally well; the first was used.
   Identical copies (same size) are not reported.
 - **Same name, different files:** a flat zip can hold only one file per name.

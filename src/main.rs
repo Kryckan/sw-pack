@@ -8,6 +8,7 @@
 //! --pack-and-go keeps folders and adds drawings instead of the flat zip.
 //! Add --check to only report, without writing anything.
 
+mod model;
 mod pack;
 mod resolve;
 mod swfile;
@@ -30,6 +31,29 @@ fn main() {
         println!("component tree: {}", r.used_component_tree);
         for x in r.references {
             println!("{}", x.saved_path);
+        }
+        return;
+    }
+    if let (Some(f), Some(out)) = (arg(&args, "--pictures"), arg(&args, "--out")) {
+        // Debugging aid: draw every component of one assembly from the 3D data
+        // it stores, with its size and count, into <out>.
+        let b = std::fs::read(&f).unwrap_or_default();
+        let (Some(tree), Some(g)) = (model::Tree::from_file(&b), model::Graphics::from_file(&b)) else {
+            eprintln!("no component tree or no stored graphics");
+            std::process::exit(1);
+        };
+        let _ = std::fs::create_dir_all(&out);
+        for r in swfile::read_references(&b).references {
+            let name = r.saved_path.rsplit(['\\', '/']).next().unwrap_or("").to_string();
+            let info = tree.info(&r.saved_path);
+            let t0 = std::time::Instant::now();
+            let mesh = g.mesh(&tree, &r.saved_path);
+            let tris = mesh.as_ref().map(|m| m.tris.len()).unwrap_or(0);
+            if let Some(m) = &mesh {
+                let img = image::RgbaImage::from_raw(400, 300, model::render(m, 400, 300)).unwrap();
+                let _ = img.save(PathBuf::from(&out).join(format!("{name}.png")));
+            }
+            println!("{name}\t{info:?}\t{tris} triangles\t{} ms", t0.elapsed().as_millis());
         }
         return;
     }

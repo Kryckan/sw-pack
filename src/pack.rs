@@ -43,6 +43,12 @@ pub struct Report {
     pub zip_path: PathBuf,
     pub included: Vec<PathBuf>,
     pub missing: Vec<(String, PathBuf)>,
+    /// What the assembly that uses it knows about each missing file (same order).
+    pub missing_info: Vec<Option<crate::model::Info>>,
+    /// The same for the files that were found.
+    pub info: HashMap<PathBuf, crate::model::Info>,
+    /// Outer size of the top assembly in mm, if stored.
+    pub top_size_mm: Option<[f32; 3]>,
     pub ambiguous: Vec<(String, PathBuf, Vec<PathBuf>)>,
     /// Different files with the same name: only the first fits in a flat zip.
     pub name_clashes: Vec<(PathBuf, PathBuf)>,
@@ -69,6 +75,14 @@ impl Report {
         self.included.iter().chain(self.drawings.iter()).cloned().collect()
     }
 
+    /// Indexes into `missing`, largest first (unknown size last, then by name).
+    pub fn missing_by_size(&self) -> Vec<usize> {
+        let size = |i: usize| self.missing_info.get(i).and_then(|x| x.as_ref()).map(|x| x.largest_mm()).unwrap_or(-1.0);
+        let mut v: Vec<usize> = (0..self.missing.len()).collect();
+        v.sort_by(|&a, &b| size(b).total_cmp(&size(a)).then_with(|| self.missing[a].0.to_lowercase().cmp(&self.missing[b].0.to_lowercase())));
+        v
+    }
+
     pub fn is_clean(&self) -> bool {
         self.missing.is_empty() && self.ambiguous.is_empty() && self.name_clashes.is_empty()
             && self.unreadable.is_empty()
@@ -81,25 +95,27 @@ impl Report {
         s += &format!("Top assembly: {}\nZip: {zip}\nFiles in zip: {}\n", rel(&self.top), self.included.len() + self.drawings.len());
         s += if self.is_clean() { "Result: OK, all references found.\n" } else { "Result: CHECK THE PROBLEMS BELOW.\n" };
         if !self.missing.is_empty() {
-            s += &format!("\nMISSING ({}) - not found in any search folder.\nGrouped by the folder they were saved in:\n", self.missing.len());
-            let mut groups: Vec<(String, Vec<String>)> = Vec::new();
-            for (saved, _) in &self.missing {
+            s += &format!("\nMISSING ({}) - not found in any search folder. Largest first.\nSize is the outer size stored in the assembly; \"saved in\" is where it was last saved.\n", self.missing.len());
+            for i in self.missing_by_size() {
+                let saved = &self.missing[i].0;
                 let (dir, name) = match saved.rfind(['\\', '/']) {
-                    Some(i) => (saved[..i].to_string(), saved[i + 1..].to_string()),
-                    None => (String::from("(no folder)"), saved.clone()),
+                    Some(k) => (&saved[..k], &saved[k + 1..]),
+                    None => ("(no folder)", saved.as_str()),
                 };
-                match groups.iter_mut().find(|g| g.0 == dir) {
-                    Some(g) => g.1.push(name),
-                    None => groups.push((dir, vec![name])),
+                let mut line = format!("  {name}");
+                if let Some(inf) = self.missing_info.get(i).and_then(|x| x.as_ref()) {
+                    if let Some(sz) = inf.size_mm {
+                        line += &format!("  {:.0} x {:.0} x {:.0} mm", sz[0], sz[1], sz[2]);
+                    }
+                    line += &format!("  {}x", inf.count);
+                    if inf.asm {
+                        line += &format!("  sub-assembly, {} files", inf.files_below);
+                    }
+                    if !inf.config.is_empty() && inf.config != "Default" {
+                        line += &format!("  configuration {}", inf.config);
+                    }
                 }
-            }
-            groups.sort();
-            for (dir, mut names) in groups {
-                names.sort();
-                s += &format!("  {dir}\n");
-                for n in names {
-                    s += &format!("      {n}\n");
-                }
+                s += &format!("{line}\n      saved in: {dir}\n");
             }
         }
         if !self.ambiguous.is_empty() {
@@ -472,6 +488,12 @@ pub fn collect(index: &FileIndex, top: &Path, flat: bool, log: &mut dyn FnMut(St
             }
         };
         let rr = read_references(&bytes);
+        let tree = crate::model::Tree::from_file(&bytes);
+        if file == top {
+            if let Some(i) = tree.as_ref().and_then(|t| t.own_size()) {
+                rep.top_size_mm = Some(i);
+            }
+        }
         if !rr.used_component_tree {
             rep.guessed.push(file.clone());
         }
@@ -485,6 +507,11 @@ pub fn collect(index: &FileIndex, top: &Path, flat: bool, log: &mut dyn FnMut(St
             }
             match resolve(index, &r.saved_path, &file) {
                 Resolution::Found(p) => {
+                    if !rep.info.contains_key(&p) {
+                        if let Some(i) = tree.as_ref().and_then(|t| t.info(&r.saved_path)) {
+                            rep.info.insert(p.clone(), i);
+                        }
+                    }
                     if seen.insert(p.clone()) {
                         queue.push_back(p);
                     }
@@ -497,6 +524,7 @@ pub fn collect(index: &FileIndex, top: &Path, flat: bool, log: &mut dyn FnMut(St
                 }
                 Resolution::Missing => {
                     if missing_seen.insert(norm(&r.saved_path)) {
+                        rep.missing_info.push(tree.as_ref().and_then(|t| t.info(&r.saved_path)));
                         rep.missing.push((r.saved_path.clone(), file.clone()));
                     }
                 }

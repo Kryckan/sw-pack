@@ -6,8 +6,33 @@ All notable changes to SW Pack. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-11
+
+### Added
+
+- Pictures of missing files. SolidWorks keeps the 3D graphics of every part
+  inside the assembly, so SW Pack can draw a part, or a whole sub-assembly,
+  even when its file is not on this computer.
+- The size of every missing file (outer size in mm), how many times it is
+  used, whether it is a part or a sub-assembly (and how many files it holds),
+  and its configuration. Missing files are listed largest first, so you see at
+  once whether a bolt or a large component is missing.
+- In the list of assemblies, the status shows the size of the largest missing
+  file, for example "largest 6.5 m".
+- Filter and sort the missing files of an assembly: all, larger than 50 mm,
+  only sub-assemblies; largest first or by name.
+- The PDF report shows every missing file with its picture, size and count.
+  The text report lists them largest first, with size and count.
+- The outer size of each file in the zip and of the assembly itself.
+
 ### Changed
 
+- Opening an assembly in the list shows every file, both missing and in the
+  zip. No more "+ 23 more".
+- The folder where a missing file was last saved is now a small grey line;
+  it only helps if you can reach that computer.
+- Reading files is faster: only the parts of a file that are needed are
+  unpacked.
 - Download is easier for people new to GitHub: big download buttons for
   Windows and Mac that start the download at once, step-by-step install help
   for each system, and clearer release notes.

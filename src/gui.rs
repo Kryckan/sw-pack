@@ -302,6 +302,37 @@ enum SizeF {
     Large,
 }
 
+#[derive(PartialEq, Clone, Copy)]
+enum MissShow {
+    All,
+    Big,
+    Subs,
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum MissSort {
+    Size,
+    Name,
+}
+
+/// Previews of missing files are keyed by the assembly that stores them and
+/// the path saved there, joined by this character.
+const MISS_SEP: char = '\u{1}';
+
+fn missing_key(parent: &Path, saved: &str) -> PathBuf {
+    PathBuf::from(format!("{}{MISS_SEP}{saved}", parent.display()))
+}
+
+fn split_missing_key(p: &Path) -> Option<(PathBuf, String)> {
+    let s = p.to_string_lossy();
+    let (a, b) = s.split_once(MISS_SEP)?;
+    Some((PathBuf::from(a), b.to_string()))
+}
+
+fn saved_name(saved: &str) -> &str {
+    saved.rsplit(['\\', '/']).next().unwrap_or(saved)
+}
+
 #[derive(Clone)]
 struct Asm {
     path: PathBuf,
@@ -417,6 +448,8 @@ struct App {
     expanded: Option<PathBuf>,
     /// A picture shown large.
     big_preview: Option<PathBuf>,
+    miss_show: MissShow,
+    miss_sort: MissSort,
     dest: Option<PathBuf>,
 
     progress: Progress,
@@ -468,6 +501,8 @@ impl App {
             f_size: SizeF::Any,
             expanded: None,
             big_preview: None,
+            miss_show: MissShow::All,
+            miss_sort: MissSort::Size,
             dest: load_setting("destination.txt").map(PathBuf::from).filter(|p| p.is_dir()),
             progress: Progress::new(0, 0),
             stop: Arc::new(AtomicBool::new(false)),
@@ -723,6 +758,45 @@ impl App {
             }
             let _ = tx.send(Msg::Packed(res, r.err().map(|e| e.to_string())));
         });
+    }
+
+    /// Starts loading the pictures asked for. Pictures of missing files are
+    /// drawn from the assembly that stores them, one thread per assembly.
+    fn want_previews(&mut self, wanted: Vec<PathBuf>) {
+        let mut by_parent: HashMap<PathBuf, Vec<(PathBuf, String)>> = HashMap::new();
+        for w in wanted {
+            match split_missing_key(&w) {
+                Some((parent, saved)) => {
+                    if self.previews.contains_key(&w) || self.preview_pending.contains(&w) {
+                        continue;
+                    }
+                    self.preview_pending.insert(w.clone());
+                    by_parent.entry(parent).or_default().push((w, saved));
+                }
+                None => self.want_preview(&w),
+            }
+        }
+        for (parent, items) in by_parent {
+            let tx = self.tx.clone();
+            std::thread::spawn(move || {
+                let bytes = std::fs::read(&parent).unwrap_or_default();
+                let tree = crate::model::Tree::from_file(&bytes);
+                let gfx = crate::model::Graphics::from_file(&bytes);
+                drop(bytes);
+                for (key, saved) in items {
+                    let img = match (&tree, &gfx) {
+                        (Some(tr), Some(g)) => g.mesh(tr, &saved).map(|m| {
+                            let (w, h) = (400, 300);
+                            ColorImage::from_rgba_unmultiplied([w, h], &crate::model::render(&m, w, h))
+                        }),
+                        _ => None,
+                    };
+                    if tx.send(Msg::Preview(key, img)).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
     }
 
     fn want_preview(&mut self, p: &Path) {
@@ -982,6 +1056,21 @@ pub(crate) fn fmt_bytes(b: u64) -> String {
     if dec == "." { s } else { s.replace('.', &dec) }
 }
 
+
+/// A length in mm for people: "450 mm", "6,5 m".
+pub(crate) fn fmt_len(mm: f32) -> String {
+    let s = if mm >= 1000.0 { format!("{:.1} m", mm / 1000.0) } else if mm < 10.0 { format!("{mm:.1} mm") } else { format!("{mm:.0} mm") };
+    let dec = t("num.decimal");
+    if dec == "." { s } else { s.replace('.', &dec) }
+}
+
+/// Outer size: "102 × 172 × 57 mm".
+pub(crate) fn fmt_dims(d: [f32; 3]) -> String {
+    let one = |v: f32| if v < 10.0 { format!("{v:.1}") } else { format!("{v:.0}") };
+    let s = format!("{} × {} × {} mm", one(d[0]), one(d[1]), one(d[2]));
+    let dec = t("num.decimal");
+    if dec == "." { s } else { s.replace('.', &dec) }
+}
 
 fn fmt_secs(s: f64) -> String {
     let s = s.max(0.0) as u64;
@@ -1562,18 +1651,6 @@ impl App {
                     );
                 });
             });
-            fn combo<T: PartialEq + Copy>(ui: &mut egui::Ui, id: &str, title: &str, w: f32, value: &mut T, opts: &[(T, String)]) {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    label(ui, title);
-                    let cur = opts.iter().find(|o| o.0 == *value).map(|o| o.1.clone()).unwrap_or_default();
-                    egui::ComboBox::from_id_salt(id).width(w).selected_text(rt(cur, sans(14.0), pal().TEXT)).show_ui(ui, |ui| {
-                        for (v, l) in opts {
-                            ui.selectable_value(value, *v, rt(l, sans(14.0), pal().TEXT));
-                        }
-                    });
-                });
-            }
             let mut tops = self.tops_only;
             combo(ui, "f_tops", &t("filter.show"), tops_w, &mut tops, &[(true, t("filter.tops_only")), (false, t("filter.all_asm"))]);
             self.tops_only = tops;
@@ -1648,6 +1725,7 @@ impl App {
         let mut toggle_pick: Option<PathBuf> = None;
         let mut wanted: Vec<PathBuf> = Vec::new();
         let mut big: Option<PathBuf> = None;
+        let (mut m_show, mut m_sort) = (self.miss_show, self.miss_sort);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for &i in &rows {
@@ -1684,7 +1762,14 @@ impl App {
                 p.text(Pos2::new(c_files, cy), Align2::LEFT_CENTER, (r.included.len() + r.drawings.len()).to_string(), mono(12.0), pal().TEXT);
                 p.text(Pos2::new(c_size, cy), Align2::LEFT_CENTER, fmt_bytes(r.bytes), mono(12.0), pal().TEXT);
                 let (tag_t, c) = status_tag(r);
-                paint_tag(p, Pos2::new(c_status, cy), &tag_t, c);
+                let largest = r.missing_by_size().first().and_then(|&i| r.missing_info[i].as_ref()).map(|x| x.largest_mm()).filter(|&v| v > 0.0);
+                match largest {
+                    Some(v) => {
+                        paint_tag(p, Pos2::new(c_status, cy - 8.0), &tag_t, c);
+                        p.text(Pos2::new(c_status, cy + 15.0), Align2::LEFT_CENTER, tf("check.largest", &[("size", &fmt_len(v))]), sans(12.0), pal().TEXT2);
+                    }
+                    None => paint_tag(p, Pos2::new(c_status, cy), &tag_t, c),
+                }
                 match self.history.get(&r.top) {
                     Some(&when) if newest > when => paint_tag(p, Pos2::new(c_packed, cy), &t("packed.changed"), pal().TAG_BLUE),
                     Some(&when) => paint_tag(p, Pos2::new(c_packed, cy), &fmt_unix_date(when), pal().TAG_GRAY),
@@ -1705,7 +1790,7 @@ impl App {
                     wanted.push(r.top.clone());
                     egui::Frame::new().fill(pal().LAYER_SELECTED).inner_margin(Margin { left: 48, right: 16, top: 0, bottom: 16 }).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        self.details(ui, r, roots, &mut wanted, &mut big);
+                        self.details(ui, r, roots, &mut wanted, &mut big, &mut m_show, &mut m_sort);
                     });
                     let lr = ui.min_rect();
                     ui.painter().line_segment([Pos2::new(lr.left(), ui.cursor().top()), Pos2::new(lr.right(), ui.cursor().top())], Stroke::new(1.0, pal().BORDER));
@@ -1751,6 +1836,8 @@ impl App {
         if big.is_some() {
             self.big_preview = big;
         }
+        self.miss_show = m_show;
+        self.miss_sort = m_sort;
         if clear {
             self.show = Show::All;
             self.tops_only = true;
@@ -1759,9 +1846,7 @@ impl App {
             self.f_size = SizeF::Any;
             self.search.clear();
         }
-        for w in wanted {
-            self.want_preview(&w);
-        }
+        self.want_previews(wanted);
     }
 
     /// Step 3: the folders searched for parts, with a way to add more when
@@ -1831,8 +1916,10 @@ impl App {
         }
     }
 
-    fn details(&self, ui: &mut egui::Ui, r: &Report, roots: &[PathBuf], wanted: &mut Vec<PathBuf>, big: &mut Option<PathBuf>) {
+    #[allow(clippy::too_many_arguments)]
+    fn details(&self, ui: &mut egui::Ui, r: &Report, roots: &[PathBuf], wanted: &mut Vec<PathBuf>, big: &mut Option<PathBuf>, show: &mut MissShow, sort: &mut MissSort) {
         ui.spacing_mut().item_spacing = Vec2::new(16.0, 8.0);
+        ui.add_space(8.0);
         ui.horizontal_top(|ui| {
             // picture: click to see it large
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(288.0, 216.0), Sense::click());
@@ -1852,47 +1939,52 @@ impl App {
                 }
             }
             ui.vertical(|ui| {
+                ui.set_max_width(640.0);
                 ui.spacing_mut().item_spacing.y = 6.0;
-                ui.label(rt(
+                ui.label(rt(r.top.file_name().unwrap_or_default().to_string_lossy(), sans(20.0), pal().TEXT));
+                let total = r.included.len() + r.missing.len();
+                let mut line = if r.missing.is_empty() {
                     tf(
                         "details.summary",
-                        &[
-                            ("parts", &tn("details.parts", r.part_count(), &[])),
-                            ("subs", &tn("details.subs", r.sub_count(), &[])),
-                            ("size", &fmt_bytes(r.bytes)),
-                        ],
-                    ) + &if r.drawings.is_empty() { String::new() } else { format!(" · {}", tn("details.drawings", r.drawings.len(), &[])) },
-                    sans(14.0),
-                    pal().TEXT,
-                ));
+                        &[("parts", &tn("details.parts", r.part_count(), &[])), ("subs", &tn("details.subs", r.sub_count(), &[])), ("size", &fmt_bytes(r.bytes))],
+                    )
+                } else {
+                    format!("{} · {}", tf("details.found", &[("found", &r.included.len()), ("total", &total)]), fmt_bytes(r.bytes))
+                };
+                if !r.drawings.is_empty() {
+                    line += &format!(" · {}", tn("details.drawings", r.drawings.len(), &[]));
+                }
+                if let Some(d) = r.top_size_mm {
+                    line += &format!(" · {}", fmt_dims(d));
+                }
+                ui.label(rt(line, sans(14.0), pal().TEXT2));
                 if r.is_clean() && r.guessed.is_empty() {
                     ui.label(rt(t("details.all_found"), sans(14.0), pal().TEXT2));
                 }
                 if !r.missing.is_empty() {
-                    notification(ui, pal().RED, &t("details.missing_title"), |ui| {
-                        let mut groups: Vec<(String, usize)> = Vec::new();
-                        for (saved, _) in &r.missing {
-                            let dir = saved.rfind(['\\', '/']).map(|i| saved[..i].to_string()).unwrap_or_else(|| t("details.no_folder"));
-                            match groups.iter_mut().find(|g| g.0 == dir) {
-                                Some(g) => g.1 += 1,
-                                None => groups.push((dir, 1)),
-                            }
+                    let mut msg = String::new();
+                    if let Some(&i) = r.missing_by_size().first() {
+                        if let Some(inf) = r.missing_info[i].as_ref().filter(|x| x.size_mm.is_some()) {
+                            let name = saved_name(&r.missing[i].0).to_string();
+                            let size = fmt_len(inf.largest_mm());
+                            msg = if inf.asm {
+                                tf("details.largest_sub", &[("name", &name), ("size", &size), ("files", &tn("details.files", inf.files_below, &[]))])
+                            } else {
+                                tf("details.largest", &[("name", &name), ("size", &size)])
+                            };
                         }
-                        groups.sort_by(|a, b| b.1.cmp(&a.1));
-                        for (dir, n) in groups.iter().take(6) {
-                            ui.horizontal(|ui| {
-                                let w = ui.available_width() - 90.0;
-                                let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 18.0), Sense::hover());
-                                paint_text(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, dir, mono(12.0), pal().TEXT, w);
-                                ui.label(rt(tn("details.files", *n, &[]), sans(12.0), pal().TEXT));
-                            });
+                    }
+                    let small = r.missing_info.iter().flatten().filter(|x| x.size_mm.is_some() && x.largest_mm() < 50.0).count();
+                    if small > 0 {
+                        msg += &format!(" {}", tn("details.small", small, &[]));
+                    }
+                    notification(ui, pal().RED, &tn("details.missing_n", r.missing.len(), &[]), |ui| {
+                        if !msg.is_empty() {
+                            ui.label(rt(msg.trim(), sans(14.0), pal().TEXT));
                         }
-                        if groups.len() > 6 {
-                            ui.label(rt(tf("details.more_folders", &[("n", &(groups.len() - 6))]), sans(12.0), pal().TEXT2));
-                        } else {
-                            ui.label(rt(t("details.copy_hint"), sans(12.0), pal().TEXT2));
-                        }
+                        ui.label(rt(t("details.copy_hint"), sans(12.0), pal().TEXT2));
                     });
+                    ui.label(rt(t("details.drawn_hint"), sans(12.0), pal().TEXT2));
                 }
                 if !r.ambiguous.is_empty() {
                     notification(ui, Color32::from_rgb(0xf1, 0xc2, 0x1b), &t("details.same_name_title"), |ui| {
@@ -1912,33 +2004,139 @@ impl App {
                 }
             });
         });
-        // part pictures
-        let parts: Vec<&PathBuf> = r.included.iter().skip(1).take(8).collect();
-        if !parts.is_empty() {
-            ui.add_space(8.0);
-            label(ui, &tf("details.in_zip", &[("n", &(r.included.len() + r.drawings.len()))]));
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                for p in parts {
-                    wanted.push(p.clone());
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(128.0, 120.0), Sense::click());
-                    let img = Rect::from_min_size(rect.min, Vec2::new(128.0, 96.0));
-                    ui.painter().rect_filled(img, CornerRadius::ZERO, pal().LAYER);
-                    let has = matches!(self.previews.get(p), Some(Some(_)));
-                    if let Some(Some(t)) = self.previews.get(p) {
-                        ui.painter().image(t.id(), img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-                    }
-                    let n = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-                    paint_text(ui.painter(), Pos2::new(rect.left(), rect.bottom() - 2.0), Align2::LEFT_BOTTOM, &n, sans(12.0), pal().TEXT2, 128.0);
-                    let resp = resp.on_hover_text(pack::rel_to(roots, p));
-                    if has && resp.on_hover_cursor(egui::CursorIcon::ZoomIn).clicked() {
-                        *big = Some(p.clone());
-                    }
+
+        // Missing files: every one, with picture, size and count.
+        if !r.missing.is_empty() {
+            ui.add_space(16.0);
+            let subs = r.missing_info.iter().flatten().filter(|x| x.asm).count();
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                let text_w = (ui.available_width() - 190.0 - 150.0 - 2.0 * 16.0).max(240.0);
+                ui.vertical(|ui| {
+                    ui.set_width(text_w);
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.add_space(16.0);
+                    ui.label(rt(tf("details.missing_section", &[("n", &tn("details.files", r.missing.len(), &[]))]), semi(16.0), pal().TEXT));
+                    ui.label(rt(t("details.missing_help"), sans(12.0), pal().TEXT2));
+                });
+                ui.spacing_mut().interact_size.y = 40.0;
+                ui.spacing_mut().button_padding = Vec2::new(12.0, 10.0);
+                let mut opts = vec![(MissShow::All, tf("details.show_all", &[("n", &r.missing.len())])), (MissShow::Big, t("details.show_big"))];
+                if subs > 0 {
+                    opts.push((MissShow::Subs, t("details.show_subs")));
                 }
-                if r.included.len() > 9 {
-                    ui.label(rt(tf("details.more", &[("n", &(r.included.len() - 9))]), sans(12.0), pal().TEXT2));
+                combo(ui, "miss_show", &t("details.show"), 190.0, show, &opts);
+                combo(ui, "miss_sort", &t("details.sort"), 150.0, sort, &[(MissSort::Size, t("details.sort_size")), (MissSort::Name, t("details.sort_name"))]);
+            });
+            ui.add_space(4.0);
+            let mut order = r.missing_by_size();
+            if *sort == MissSort::Name {
+                order.sort_by_key(|&i| saved_name(&r.missing[i].0).to_lowercase());
+            }
+            let order: Vec<usize> = order
+                .into_iter()
+                .filter(|&i| {
+                    let inf = r.missing_info[i].as_ref();
+                    match show {
+                        MissShow::All => true,
+                        MissShow::Big => inf.map(|x| x.largest_mm() > 50.0).unwrap_or(false),
+                        MissShow::Subs => inf.map(|x| x.asm).unwrap_or(false),
+                    }
+                })
+                .collect();
+            if order.is_empty() {
+                ui.label(rt(t("details.none_shown"), sans(14.0), pal().TEXT2));
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(16.0, 24.0);
+                for i in order {
+                    let (saved, parent) = &r.missing[i];
+                    let key = missing_key(parent, saved);
+                    wanted.push(key.clone());
+                    let mut lines: Vec<(String, FontId, Color32)> = Vec::new();
+                    if let Some(inf) = &r.missing_info[i] {
+                        if let Some(d) = inf.size_mm {
+                            lines.push((fmt_dims(d), mono(12.0), pal().TEXT));
+                        }
+                        let what = if inf.asm {
+                            tf("details.sub", &[("files", &tn("details.files", inf.files_below, &[]))])
+                        } else if !inf.config.is_empty() && inf.config != "Default" {
+                            tf("details.config", &[("c", &inf.config)])
+                        } else {
+                            t("details.part")
+                        };
+                        lines.push((format!("{} · {}", tn("details.count", inf.count, &[]), what), sans(12.0), pal().TEXT2));
+                    }
+                    let dir = saved.rfind(['\\', '/']).map(|k| saved[..k].to_string()).unwrap_or_default();
+                    lines.push((dir, mono(12.0), pal().TEXT_OFF));
+                    self.tile(ui, &key, saved_name(saved), &lines, true, saved.clone(), big);
                 }
             });
+        }
+
+        // Every file in the zip.
+        ui.add_space(16.0);
+        ui.label(rt(tf("details.in_zip", &[("n", &(r.included.len() + r.drawings.len()))]), semi(16.0), pal().TEXT));
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(16.0, 24.0);
+            for p in r.included.iter().chain(r.drawings.iter()) {
+                wanted.push(p.clone());
+                let mut lines = Vec::new();
+                let size = if p == &r.top { r.top_size_mm } else { r.info.get(p).and_then(|i| i.size_mm) };
+                if let Some(d) = size {
+                    lines.push((fmt_dims(d), mono(12.0), pal().TEXT2));
+                }
+                let n = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                self.tile(ui, p, &n, &lines, false, pack::rel_to(roots, p), big);
+            }
+        });
+    }
+
+    /// A picture with a name and lines below it. A missing file gets a red
+    /// line on top. Click the picture to see it large.
+    #[allow(clippy::too_many_arguments)]
+    fn tile(&self, ui: &mut egui::Ui, key: &Path, name: &str, lines: &[(String, FontId, Color32)], missing: bool, hover: String, big: &mut Option<PathBuf>) {
+        let w = 200.0;
+        let pic_h = 150.0;
+        let h = 3.0 + pic_h + 6.0 + 18.0 + 16.0 * lines.len() as f32;
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+        if !ui.is_rect_visible(rect) {
+            return;
+        }
+        let p = ui.painter();
+        if missing {
+            p.rect_filled(Rect::from_min_size(rect.min, Vec2::new(w, 3.0)), CornerRadius::ZERO, pal().RED);
+        }
+        let img = Rect::from_min_size(rect.min + Vec2::new(0.0, 3.0), Vec2::new(w, pic_h));
+        p.rect_filled(img, CornerRadius::ZERO, Color32::WHITE);
+        let has = match self.previews.get(key) {
+            Some(Some(tex)) => {
+                let s = tex.resolution_vec2();
+                let k = (img.width() / s.x).min(img.height() / s.y);
+                p.image(tex.id(), Rect::from_center_size(img.center(), s * k), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                true
+            }
+            Some(None) => {
+                let txt = if missing { t("details.no_3d") } else { t("details.no_preview") };
+                p.text(img.center(), Align2::CENTER_CENTER, txt, sans(12.0), Color32::from_gray(0x6f));
+                false
+            }
+            None => {
+                p.text(img.center(), Align2::CENTER_CENTER, t("details.loading"), sans(12.0), Color32::from_gray(0x6f));
+                false
+            }
+        };
+        let mut y = img.bottom() + 6.0;
+        paint_text(p, Pos2::new(rect.left(), y), Align2::LEFT_TOP, name, sans(14.0), pal().TEXT, w);
+        y += 18.0;
+        for (txt, font, col) in lines {
+            paint_text(p, Pos2::new(rect.left(), y), Align2::LEFT_TOP, txt, font.clone(), *col, w);
+            y += 16.0;
+        }
+        let resp = resp.on_hover_text(hover);
+        if has && resp.on_hover_cursor(egui::CursorIcon::ZoomIn).clicked() {
+            *big = Some(key.to_path_buf());
         }
     }
 
@@ -1974,8 +2172,13 @@ impl App {
         let mut close = false;
         let m = egui::Modal::new(egui::Id::unique("big_preview")).frame(egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16))).show(ctx, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
+            let miss = split_missing_key(&p);
             ui.horizontal(|ui| {
-                ui.label(rt(p.file_name().unwrap_or_default().to_string_lossy(), semi(16.0), pal().TEXT));
+                let title = match &miss {
+                    Some((_, saved)) => saved_name(saved).to_string(),
+                    None => p.file_name().unwrap_or_default().to_string_lossy().to_string(),
+                };
+                ui.label(rt(title, semi(16.0), pal().TEXT));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let r = ui.add(egui::Label::new(rt(t("common.close"), sans(14.0), pal().LINK)).sense(Sense::click()));
                     if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -1990,7 +2193,15 @@ impl App {
             if resp.clicked() {
                 close = true;
             }
-            ui.label(rt(pack::rel_to(&self.roots, &p), sans(12.0), pal().TEXT2));
+            match &miss {
+                Some((parent, saved)) => {
+                    ui.label(rt(saved, mono(12.0), pal().TEXT2));
+                    ui.label(rt(tf("details.drawn", &[("asm", &parent.file_name().unwrap_or_default().to_string_lossy())]), sans(12.0), pal().TEXT2));
+                }
+                None => {
+                    ui.label(rt(pack::rel_to(&self.roots, &p), sans(12.0), pal().TEXT2));
+                }
+            }
         });
         if close || m.should_close() {
             self.big_preview = None;
@@ -2491,6 +2702,19 @@ impl App {
             }
         });
     }
+}
+
+fn combo<T: PartialEq + Copy>(ui: &mut egui::Ui, id: &str, title: &str, w: f32, value: &mut T, opts: &[(T, String)]) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        label(ui, title);
+        let cur = opts.iter().find(|o| o.0 == *value).map(|o| o.1.clone()).unwrap_or_default();
+        egui::ComboBox::from_id_salt(id).width(w).selected_text(rt(cur, sans(14.0), pal().TEXT)).show_ui(ui, |ui| {
+            for (v, l) in opts {
+                ui.selectable_value(value, *v, rt(l, sans(14.0), pal().TEXT));
+            }
+        });
+    });
 }
 
 fn status_tag(r: &Report) -> (String, (Color32, Color32)) {

@@ -5,7 +5,7 @@
 //! The pages are first laid out as lists of drawing operations, so that the
 //! footer can say "Page n of N", and then drawn with krilla.
 
-use crate::gui::{fmt_bytes, FONT_LIGHT, FONT_MONO, FONT_REGULAR, FONT_SEMI};
+use crate::gui::{fmt_bytes, fmt_dims, FONT_LIGHT, FONT_MONO, FONT_REGULAR, FONT_SEMI};
 use crate::i18n::{t, tf, tn};
 use crate::pack::{rel_to, Format, Report, RunResult};
 use crate::swfile;
@@ -36,6 +36,7 @@ const T1: Rgb = (0x16, 0x16, 0x16);
 const T2: Rgb = (0x52, 0x52, 0x52);
 const LINE: Rgb = (0xe0, 0xe0, 0xe0);
 const THUMB_BG: Rgb = (0xf4, 0xf4, 0xf4);
+const RED: Rgb = (0xda, 0x1e, 0x28);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum F {
@@ -267,6 +268,35 @@ impl<'a> Layout<'a> {
     }
 }
 
+/// Pictures of the missing files of `r`, drawn from the 3D data stored in the
+/// assemblies that use them, as PNG (same order as `r.missing`).
+fn missing_pictures(r: &Report) -> Vec<Option<Vec<u8>>> {
+    use crate::model::{render, Graphics, Tree};
+    let mut out: Vec<Option<Vec<u8>>> = vec![None; r.missing.len()];
+    let mut parents: Vec<&PathBuf> = r.missing.iter().map(|m| &m.1).collect();
+    parents.sort();
+    parents.dedup();
+    for parent in parents {
+        let Ok(bytes) = std::fs::read(parent) else { continue };
+        let (Some(tree), Some(g)) = (Tree::from_file(&bytes), Graphics::from_file(&bytes)) else { continue };
+        drop(bytes);
+        for (i, (saved, p)) in r.missing.iter().enumerate() {
+            if p != parent {
+                continue;
+            }
+            let Some(mesh) = g.mesh(&tree, saved) else { continue };
+            let (w, h) = (400u32, 300u32);
+            let rgba = render(&mesh, w as usize, h as usize);
+            let Some(img) = image::RgbaImage::from_raw(w, h, rgba) else { continue };
+            let mut png = Vec::new();
+            if image::DynamicImage::ImageRgba8(img).to_rgb8().write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).is_ok() {
+                out[i] = Some(png);
+            }
+        }
+    }
+    out
+}
+
 /// Width and height from a PNG header.
 fn png_size(p: &[u8]) -> Option<(u32, u32)> {
     if p.len() < 24 || !p.starts_with(b"\x89PNG") {
@@ -495,11 +525,57 @@ fn render(cx: &Context, res: &RunResult) -> Result<(Vec<u8>, usize), String> {
         l.y = l.y.max(top + ph) + 24.0;
 
         // What to check: missing files and other problems.
-        let mut check: Vec<(String, String)> = Vec::new();
-        for (saved, _) in &r.missing {
-            let name = saved.rsplit(['\\', '/']).next().unwrap_or(saved).to_string();
-            check.push((name, tf("pdf.saved_at", &[("dir", &saved_dir(saved))])));
+        if !r.missing.is_empty() {
+            // Every missing file with a picture drawn from the stored 3D data,
+            // its size and how many are used. Largest first.
+            l.heading(&tf("details.missing_section", &[("n", &tn("details.files", r.missing.len(), &[]))]));
+            l.para(M, CW, 9.0, F::Regular, T2, &t("pdf.missing_pics_help"));
+            l.y += 6.0;
+            let pics = missing_pictures(r);
+            let cols = 4usize;
+            let gap = 12.0;
+            let tw = (CW - (cols - 1) as f32 * gap) / cols as f32;
+            let th = tw * 0.75;
+            let cell_h = th + 4.0 + 4.0 * 11.5 + 14.0;
+            let order = r.missing_by_size();
+            for row in order.chunks(cols) {
+                l.need(cell_h);
+                let top = l.y;
+                for (k, &i) in row.iter().enumerate() {
+                    let x = M + k as f32 * (tw + gap);
+                    l.rect(x, top, tw, 2.0, RED);
+                    l.thumb(x, top + 2.0, tw, th, pics[i].as_ref(), true);
+                    let saved = &r.missing[i].0;
+                    let name = saved.rsplit(['\\', '/']).next().unwrap_or(saved).to_string();
+                    let mut y = top + 2.0 + th + 12.0;
+                    let n = m.fit(F::Semi, 8.25, &name, tw);
+                    l.op(Op::Text { x, y, size: 8.25, font: F::Semi, color: T1, text: n });
+                    if let Some(inf) = r.missing_info[i].as_ref() {
+                        if let Some(d) = inf.size_mm {
+                            y += 11.5;
+                            let d = m.fit(F::Mono, 7.5, &fmt_dims(d), tw);
+                            l.op(Op::Text { x, y, size: 7.5, font: F::Mono, color: T1, text: d });
+                        }
+                        let what = if inf.asm {
+                            tf("details.sub", &[("files", &tn("details.files", inf.files_below, &[]))])
+                        } else if !inf.config.is_empty() && inf.config != "Default" {
+                            tf("details.config", &[("c", &inf.config)])
+                        } else {
+                            t("details.part")
+                        };
+                        y += 11.5;
+                        let w = m.fit(F::Regular, 7.5, &format!("{} · {}", tn("details.count", inf.count, &[]), what), tw);
+                        l.op(Op::Text { x, y, size: 7.5, font: F::Regular, color: T2, text: w });
+                    }
+                    y += 11.5;
+                    let dir = m.fit_start(F::Mono, 7.0, &saved_dir(saved), tw);
+                    l.op(Op::Text { x, y, size: 7.0, font: F::Mono, color: T2, text: dir });
+                }
+                l.y = top + cell_h;
+            }
+            l.y += 12.0;
         }
+        let mut check: Vec<(String, String)> = Vec::new();
         for (p, why) in &r.unreadable {
             check.push((file_name(p), why.clone()));
         }
