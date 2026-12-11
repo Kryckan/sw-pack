@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/select.png" width="820" alt="Step 1, Choose: the folder with the assemblies, a list of assemblies and a preview of the selected one">
+  <img src="docs/screenshots/select.png" width="820" alt="Step 1, Folder: the folder with the assemblies and how many were found">
 </p>
 
 ---
@@ -40,9 +40,11 @@ and where SolidWorks last saw it.
 - **Looks only where you say.** It starts in the folder with your assemblies.
   If parts are missing, add the folders they are in, such as a part library;
   SW Pack remembers them and looks nowhere else.
-- **One assembly or a whole folder.** Pick assemblies in a list, or pack every
-  assembly in a folder. Sub-assemblies that are already inside another zip can
-  be skipped.
+- **Check first, then choose.** SW Pack checks every assembly in the folder,
+  then you filter the list (complete, missing files, never packed, changed
+  since packed, age, size, name) and tick what to pack, incomplete ones too.
+- **Remembers what you packed**, and shows when each assembly was last packed
+  or whether it changed since.
 - **Two zip formats.**
   - **Flat:** every file at the top, named after the top assembly. Good for
     importing into Onshape or other CAD programs that take a whole assembly as
@@ -103,21 +105,24 @@ If *Windows protected your PC* appears, click **More info**, then **Run anyway**
 
 SW Pack walks you through five steps. Click a step at the top to go back to it.
 
-**1. Choose.** Choose the folder your assemblies are in. Pick assemblies in the
-list, or choose **Whole folder** to pack every assembly in it.
+**1. Folder.** Choose the folder your assemblies are in, or one of the recent
+folders.
 
-**2. Check.** SW Pack reads each assembly and looks up every file it uses, first
-in the folder with your assemblies. Nothing is written yet. Open a row to see
-what is in the zip and what is missing. The page title tells you the result,
-for example "1 of 2 assemblies miss files".
+**2. Check.** SW Pack reads every assembly in the folder and its subfolders and
+looks up every file each one uses. Nothing is written yet.
 
-**3. Find missing.** If parts are missing, click **Add folder** and add the
-folders they are in, for example a shared part library. SW Pack checks again
-right away, remembers those folders for next time, and shows where SolidWorks
-last saved the missing files so you know what to look for.
+**3. Choose.** The page title tells you the result, for example "1 of 4
+assemblies miss files". If files are missing, click **Add folder** and
+add the folders they are in, for example a shared part library; SW Pack checks
+again, remembers those folders, and shows where SolidWorks last saved the
+missing files. Filter the list by status, by whether and when it was packed
+before, by when it changed, by size or by name, and tick what to pack. By
+default only top assemblies are listed, and the complete ones are ticked.
+Click a row to see what is in the zip and what is missing, and click a picture
+to see it large.
 
 <p align="center">
-  <img src="docs/screenshots/check-dark.png" width="820" alt="Step 3 in dark mode: a part library was added, one assembly still misses a part, and its details are open">
+  <img src="docs/screenshots/check-dark.png" width="820" alt="Step 3 in dark mode: the folders to look in, the filters, and the list of assemblies with tick boxes, status and when each was packed">
 </p>
 
 **4. Pack.** Before anything is written, choose the zip format, **Flat** (for

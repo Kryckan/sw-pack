@@ -268,16 +268,38 @@ enum Stage {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Mode {
-    Pick,
-    Folder,
-}
-
-#[derive(PartialEq, Clone, Copy)]
 enum Show {
     All,
     Problems,
     Complete,
+    Old,
+}
+
+/// Filter on the pack history.
+#[derive(PartialEq, Clone, Copy)]
+enum PackedF {
+    All,
+    Never,
+    Before,
+    Changed,
+}
+
+/// Filter on when any file of the assembly last changed.
+#[derive(PartialEq, Clone, Copy)]
+enum AgeF {
+    Any,
+    Week,
+    Month,
+    Year,
+    Older,
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum SizeF {
+    Any,
+    Small,
+    Medium,
+    Large,
 }
 
 #[derive(Clone)]
@@ -285,14 +307,13 @@ struct Asm {
     path: PathBuf,
     name: String,
     dir: String,
-    modified: String,
-    bytes: u64,
 }
 
 enum Msg {
     Listing { assemblies: Vec<Asm>, parts: usize },
     Ev(Event),
-    Checked(RunResult),
+    /// The check, and the newest change (unix seconds) among the files of each assembly.
+    Checked(RunResult, HashMap<PathBuf, i64>),
     Packed(RunResult, Option<String>),
     Preview(PathBuf, Option<ColorImage>),
     Update(Result<Option<update::Release>, String>, bool),
@@ -304,7 +325,6 @@ enum Msg {
 enum PickFor {
     Project,
     Extra,
-    Batch,
     Dest,
 }
 
@@ -372,18 +392,32 @@ struct App {
     part_count: usize,
     listing: bool,
 
-    mode: Mode,
-    selected: BTreeSet<PathBuf>,
-    focus: Option<PathBuf>,
-    filter: String,
-    batch_folder: Option<PathBuf>,
-    skip_sub: bool,
+    /// Recently chosen assembly folders, newest first.
+    recent: Vec<PathBuf>,
 
     result: Option<RunResult>,
+    /// Assemblies ticked on the check page: these are packed.
+    pick: BTreeSet<PathBuf>,
+    /// Tick the complete top assemblies after the next check.
+    auto_pick: bool,
+    /// Assemblies used inside another assembly of the check.
+    is_sub: HashSet<PathBuf>,
+    /// Newest change among the files of each assembly (unix seconds).
+    newest: HashMap<PathBuf, i64>,
+    /// When each assembly was last packed (unix seconds), remembered.
+    history: HashMap<PathBuf, i64>,
+    /// Checked assemblies that were not ticked, set aside while packing.
+    rest: Vec<Report>,
+    search: String,
     show: Show,
+    tops_only: bool,
+    f_packed: PackedF,
+    f_age: AgeF,
+    f_size: SizeF,
     expanded: Option<PathBuf>,
+    /// A picture shown large.
+    big_preview: Option<PathBuf>,
     dest: Option<PathBuf>,
-    only_complete: bool,
 
     progress: Progress,
     stop: Arc<AtomicBool>,
@@ -418,17 +452,23 @@ impl App {
             assemblies: Vec::new(),
             part_count: 0,
             listing: false,
-            mode: Mode::Pick,
-            selected: BTreeSet::new(),
-            focus: None,
-            filter: String::new(),
-            batch_folder: None,
-            skip_sub: true,
+            recent: load_setting("recent_folders.txt").unwrap_or_default().lines().map(PathBuf::from).filter(|p| p.is_dir()).collect(),
             result: None,
+            pick: BTreeSet::new(),
+            auto_pick: true,
+            is_sub: HashSet::new(),
+            newest: HashMap::new(),
+            history: load_history(),
+            rest: Vec::new(),
+            search: String::new(),
             show: Show::All,
+            tops_only: true,
+            f_packed: PackedF::All,
+            f_age: AgeF::Any,
+            f_size: SizeF::Any,
             expanded: None,
+            big_preview: None,
             dest: load_setting("destination.txt").map(PathBuf::from).filter(|p| p.is_dir()),
-            only_complete: true,
             progress: Progress::new(0, 0),
             stop: Arc::new(AtomicBool::new(false)),
             error: None,
@@ -505,9 +545,10 @@ impl App {
         save_setting("project_folder.txt", &project.as_ref().map(|p| p.to_string_lossy().to_string()).unwrap_or_default());
         self.project = project.clone();
         self.update_roots();
-        self.batch_folder = None;
-        self.selected.clear();
-        self.focus = None;
+        self.pick.clear();
+        self.auto_pick = true;
+        self.rest.clear();
+        self.expanded = None;
         self.result = None;
         self.packed = false;
         self.assemblies.clear();
@@ -516,6 +557,10 @@ impl App {
             self.listing = false;
             return;
         };
+        self.recent.retain(|p| p != &project);
+        self.recent.insert(0, project.clone());
+        self.recent.truncate(6);
+        save_setting("recent_folders.txt", &self.recent.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join("\n"));
         self.listing = true;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
@@ -538,15 +583,11 @@ impl App {
                     if l.ends_with(".sldprt") {
                         parts += 1;
                     } else if l.ends_with(".sldasm") {
-                        let meta = e.metadata().ok();
-                        let modified = meta.as_ref().and_then(|m| m.modified().ok()).map(fmt_date).unwrap_or_default();
                         let dir = e.path().parent().map(|d| pack::rel_to(&roots, d)).unwrap_or_default();
                         list.push(Asm {
                             path: e.path().to_path_buf(),
                             name: n.rsplit_once('.').map(|x| x.0.to_string()).unwrap_or(n.clone()),
                             dir,
-                            modified,
-                            bytes: meta.map(|m| m.len()).unwrap_or(0),
                         });
                     }
                 }
@@ -578,18 +619,23 @@ impl App {
         pack::default_dest(&self.project.iter().cloned().collect::<Vec<_>>())
     }
 
-    fn batch_list(&self) -> Vec<PathBuf> {
-        match &self.batch_folder {
-            Some(f) => self.assemblies.iter().filter(|a| a.path.starts_with(f)).map(|a| a.path.clone()).collect(),
-            None => self.assemblies.iter().map(|a| a.path.clone()).collect(),
-        }
+    /// Every assembly in the folder: all of them are checked.
+    fn selection(&self) -> Vec<PathBuf> {
+        self.assemblies.iter().map(|a| a.path.clone()).collect()
     }
 
-    fn selection(&self) -> Vec<PathBuf> {
-        match self.mode {
-            Mode::Pick => self.selected.iter().cloned().collect(),
-            Mode::Folder => self.batch_list(),
+    /// Puts the assemblies set aside while packing back with the others,
+    /// for going back from the Done page to step 3 or 4.
+    fn unsplit(&mut self) {
+        let Some(res) = self.result.as_mut() else { return };
+        if self.rest.is_empty() {
+            return;
         }
+        res.reports.append(&mut self.rest);
+        for r in res.reports.iter_mut() {
+            r.zip_path = PathBuf::new();
+        }
+        res.reports.sort_by_key(|r| r.top.to_string_lossy().to_lowercase());
     }
 
     fn start_check(&mut self) {
@@ -599,7 +645,7 @@ impl App {
         if tops.is_empty() {
             return;
         }
-        let top_only = self.mode == Mode::Folder && self.skip_sub;
+        let top_only = false;
         self.stage = Stage::Checking;
         self.result = None;
         self.packed = false;
@@ -614,7 +660,9 @@ impl App {
             let res = pack::check(&roots, &tops, top_only, format, &mut |e| {
                 let _ = tx2.send(Msg::Ev(e));
             });
-            let _ = tx.send(Msg::Checked(res));
+            let unix = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
+            let newest = res.reports.iter().map(|r| (r.top.clone(), r.included.iter().map(|f| unix(f)).max().unwrap_or(0))).collect();
+            let _ = tx.send(Msg::Checked(res, newest));
         });
     }
 
@@ -633,24 +681,28 @@ impl App {
 
     fn to_pack(&self) -> Vec<&Report> {
         match &self.result {
-            Some(r) => r.reports.iter().filter(|r| !self.only_complete || r.is_clean()).collect(),
+            Some(r) => r.reports.iter().filter(|r| self.pick.contains(&r.top)).collect(),
             None => Vec::new(),
         }
     }
 
     fn start_pack(&mut self) {
         let Some(mut res) = self.result.take() else { return };
+        // Only the ticked assemblies go into this run and its report.
+        let (picked, rest): (Vec<Report>, Vec<Report>) = std::mem::take(&mut res.reports).into_iter().partition(|r| self.pick.contains(&r.top));
+        res.reports = picked;
+        self.rest = rest;
         let roots = self.roots.clone();
         let format = self.format;
-        let total_bytes: u64 = res.reports.iter().filter(|r| !self.only_complete || r.is_clean()).map(|r| r.bytes).sum();
-        let total = res.reports.iter().filter(|r| !self.only_complete || r.is_clean()).count();
+        let total_bytes: u64 = res.reports.iter().map(|r| r.bytes).sum();
+        let total = res.reports.len();
         self.progress = Progress::new(total, total_bytes);
         self.stage = Stage::Packing;
         self.error = None;
         self.stop = Arc::new(AtomicBool::new(false));
         let stop = self.stop.clone();
         let dest = self.dest.clone();
-        let only_complete = self.only_complete;
+        let only_complete = false;
         let tx = self.tx.clone();
         let lang = i18n::current();
         let project = self.project.clone();
@@ -725,18 +777,32 @@ impl App {
                     p.file_from = from;
                     p.zip_bytes = bytes;
                 }
-                Msg::Checked(mut res) => {
+                Msg::Checked(mut res, newest) => {
                     for r in res.reports.iter_mut() {
                         if let Some(n) = self.keep_names.get(&r.top) {
                             r.zip_stem = n.clone();
                         }
                     }
                     self.keep_names.clear();
+                    self.newest = newest;
+                    self.is_sub = res.reports.iter().flat_map(|r| r.included.iter().skip(1).filter(|p| is_asm(p)).cloned()).collect();
+                    if std::mem::take(&mut self.auto_pick) {
+                        self.pick = res.reports.iter().filter(|r| r.is_clean() && !self.is_sub.contains(&r.top)).map(|r| r.top.clone()).collect();
+                    } else {
+                        let have: HashSet<&PathBuf> = res.reports.iter().map(|r| &r.top).collect();
+                        self.pick.retain(|p| have.contains(p));
+                    }
+                    self.rest.clear();
                     self.result = Some(res);
                     self.stage = if std::mem::take(&mut self.back_to_review) { Stage::Review } else { Stage::Check };
                 }
                 Msg::Packed(res, err) => {
                     self.packed = true;
+                    let now = unix_now() as i64;
+                    for r in res.reports.iter().filter(|r| !r.zip_path.as_os_str().is_empty()) {
+                        self.history.insert(r.top.clone(), now);
+                    }
+                    save_history(&self.history);
                     self.result = Some(res);
                     self.error = err;
                     self.stage = Stage::Done;
@@ -757,14 +823,6 @@ impl App {
                             let mut e = self.extra.clone();
                             e.extend(picked);
                             self.set_extra(e);
-                        }
-                        PickFor::Batch => {
-                            let d = picked[0].clone();
-                            if self.project.as_ref().is_some_and(|r| d.starts_with(r)) {
-                                self.batch_folder = Some(d);
-                            } else {
-                                self.error = Some(t("folder.outside_root"));
-                            }
                         }
                         PickFor::Dest => {
                             save_setting("destination.txt", &picked[0].to_string_lossy());
@@ -907,16 +965,6 @@ fn icon_warn(p: &egui::Painter, c: Pos2, r: f32) {
     p.circle_filled(Pos2::new(c.x, c.y + r * 0.45), 1.2, Color32::WHITE);
 }
 
-fn chevron(p: &egui::Painter, c: Pos2, open: bool) {
-    let s = Stroke::new(1.3, pal().TEXT);
-    if open {
-        p.line_segment([Pos2::new(c.x - 4.0, c.y - 2.0), Pos2::new(c.x, c.y + 2.0)], s);
-        p.line_segment([Pos2::new(c.x, c.y + 2.0), Pos2::new(c.x + 4.0, c.y - 2.0)], s);
-    } else {
-        p.line_segment([Pos2::new(c.x - 2.0, c.y - 4.0), Pos2::new(c.x + 2.0, c.y)], s);
-        p.line_segment([Pos2::new(c.x + 2.0, c.y), Pos2::new(c.x - 2.0, c.y + 4.0)], s);
-    }
-}
 
 pub(crate) fn fmt_bytes(b: u64) -> String {
     let mb = b as f64 / 1_048_576.0;
@@ -934,9 +982,6 @@ pub(crate) fn fmt_bytes(b: u64) -> String {
     if dec == "." { s } else { s.replace('.', &dec) }
 }
 
-fn fmt_date(t: SystemTime) -> String {
-    jiff::Timestamp::try_from(t).map(|ts| ts.to_zoned(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d").to_string()).unwrap_or_default()
-}
 
 fn fmt_secs(s: f64) -> String {
     let s = s.max(0.0) as u64;
@@ -976,6 +1021,7 @@ impl eframe::App for App {
                 Stage::Packing => self.packing(ui),
                 Stage::Done => self.done(ui),
             });
+        self.big_preview_modal(root_ui.ctx());
     }
 }
 
@@ -1202,6 +1248,9 @@ impl App {
                     }
                 }
             });
+        if matches!(go, Some(2..=4)) {
+            self.unsplit();
+        }
         match go {
             Some(1) => self.stage = Stage::Select,
             // From step 1 the selection may have changed, so check again.
@@ -1330,244 +1379,37 @@ impl App {
             return;
         };
 
-        // The assemblies, with tabs for picking or a whole folder
-        let help = if self.mode == Mode::Pick { t("select.list_help") } else { t("select.folder_tab_help") };
-        section(ui, &t("select.list_title"), &help, |ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            for (m, tab) in [(Mode::Folder, t("select.tab_folder")), (Mode::Pick, t("select.tab_pick"))] {
-                let on = self.mode == m;
-                let g = ui.painter().layout_no_wrap(tab, if on { semi(14.0) } else { sans(14.0) }, pal().TEXT);
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 32.0, 40.0), Sense::click());
-                let p = ui.painter();
-                p.rect_filled(rect, CornerRadius::ZERO, if on { pal().LAYER } else if resp.hovered() { pal().TAB_HOVER } else { pal().BORDER });
-                if on {
-                    p.line_segment([rect.left_top() + Vec2::new(0.0, 1.0), rect.right_top() + Vec2::new(0.0, 1.0)], Stroke::new(2.0, pal().BLUE));
-                }
-                p.galley(Pos2::new(rect.left() + 16.0, rect.center().y - g.size().y / 2.0), g, if on { pal().TEXT } else { pal().TEXT2 });
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    self.mode = m;
-                }
-            }
-        });
-
-        let panel_w = 360.0;
-        let list_w = ui.available_width() - panel_w - 16.0;
-        let h = ui.available_height();
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 16.0;
-            ui.allocate_ui_with_layout(Vec2::new(list_w, h), egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_width(list_w);
-                match self.mode {
-                    Mode::Pick => self.pick_list(ui, &root),
-                    Mode::Folder => self.folder_panel(ui, &root),
+        // Folders chosen before, to choose again with one click.
+        let recent: Vec<PathBuf> = self.recent.iter().filter(|p| **p != root).cloned().collect();
+        if !recent.is_empty() {
+            section(ui, &t("select.recent"), &t("select.recent_help"), |_| {});
+            let mut go: Option<PathBuf> = None;
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for p in &recent {
+                    let w = ui.available_width();
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 48.0), Sense::click());
+                    let pa = ui.painter();
+                    pa.rect_filled(rect, CornerRadius::ZERO, if resp.hovered() { pal().LAYER_HOVER } else { pal().LAYER });
+                    pa.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER));
+                    paint_text(pa, Pos2::new(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, &p.display().to_string(), sans(14.0), pal().TEXT, w - 120.0);
+                    pa.text(Pos2::new(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, t("select.recent_choose"), sans(14.0), if resp.hovered() { pal().TEXT } else { pal().LINK });
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        go = Some(p.clone());
+                    }
                 }
             });
-            ui.allocate_ui_with_layout(Vec2::new(panel_w, h - 24.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_width(panel_w);
-                self.preview_panel(ui, &root);
-            });
-        });
-    }
-
-    fn pick_list(&mut self, ui: &mut egui::Ui, root: &Path) {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        // toolbar: search + select all/none
-        egui::Frame::new().fill(pal().LAYER).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                let (r, _) = ui.allocate_exact_size(Vec2::new(16.0 + 16.0, 48.0), Sense::hover());
-                let c = Pos2::new(r.left() + 22.0, r.center().y - 1.0);
-                ui.painter().circle_stroke(c, 5.0, Stroke::new(1.3, pal().TEXT));
-                ui.painter().line_segment([c + Vec2::new(3.8, 3.8), c + Vec2::new(8.0, 8.0)], Stroke::new(1.3, pal().TEXT));
-                ui.add_space(8.0);
-                let w = ui.available_width() - 180.0;
-                ui.add_sized(
-                    [w, 48.0],
-                    egui::TextEdit::singleline(&mut self.filter)
-                        .hint_text(rt(t("select.search_hint"), sans(14.0), pal().TEXT_OFF))
-                        .font(sans(14.0))
-                        .frame(egui::Frame::NONE)
-                        .align(Align2::LEFT_CENTER),
-                );
-                let n = self.selected.len();
-                if button(ui, &if n > 0 { t("select.clear") } else { String::new() }, Kind::Ghost, 180.0, 48.0, n > 0).clicked() {
-                    self.selected.clear();
-                }
-            });
-            let r = ui.min_rect();
-            ui.painter().line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, pal().BORDER_STRONG));
-        });
-
-        let f = self.filter.to_lowercase();
-        let shown: Vec<Asm> = self
-            .assemblies
-            .iter()
-            .filter(|a| f.is_empty() || a.name.to_lowercase().contains(&f) || a.dir.to_lowercase().contains(&f))
-            .cloned()
-            .collect();
-
-        // header row
-        let w = ui.available_width();
-        let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
-        let p = ui.painter();
-        p.rect_filled(hr, CornerRadius::ZERO, pal().BORDER);
-        let cols = [hr.left() + 48.0, hr.right() - 220.0, hr.right() - 104.0];
-        p.text(Pos2::new(cols[0], hr.center().y), Align2::LEFT_CENTER, t("col.assembly"), semi(14.0), pal().TEXT);
-        p.text(Pos2::new(cols[1], hr.center().y), Align2::LEFT_CENTER, t("col.modified"), semi(14.0), pal().TEXT);
-        p.text(Pos2::new(hr.right() - 16.0, hr.center().y), Align2::RIGHT_CENTER, t("col.size"), semi(14.0), pal().TEXT);
-        let all_on = !shown.is_empty() && shown.iter().all(|a| self.selected.contains(&a.path));
-        let cb = Rect::from_center_size(Pos2::new(hr.left() + 24.0, hr.center().y), Vec2::splat(16.0));
-        let cbr = ui.interact(cb.expand(8.0), ui.scope_id().with("all"), Sense::click());
-        paint_checkbox(ui.painter(), cb, all_on);
-        if cbr.on_hover_text(t("select.select_all")).clicked() {
-            if all_on {
-                for a in &shown {
-                    self.selected.remove(&a.path);
-                }
-            } else {
-                for a in &shown {
-                    self.selected.insert(a.path.clone());
-                }
+            if let Some(p) = go {
+                self.set_project(Some(p));
             }
         }
-
-        let list_h = ui.available_height() - 24.0;
-        egui::ScrollArea::vertical().id_salt("asmlist").max_height(list_h).auto_shrink([false, false]).show_rows(ui, 56.0, shown.len(), |ui, range| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for a in &shown[range] {
-                let w = ui.available_width();
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::click());
-                let on = self.selected.contains(&a.path);
-                let focus = self.focus.as_ref() == Some(&a.path);
-                let p = ui.painter();
-                p.rect_filled(rect, CornerRadius::ZERO, if focus { pal().LAYER_SELECTED } else if resp.hovered() { pal().LAYER_HOVER } else { pal().LAYER });
-                p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER));
-                if focus {
-                    p.line_segment([rect.left_top(), rect.left_bottom()], Stroke::new(3.0, pal().BLUE));
-                }
-                let cb = Rect::from_center_size(Pos2::new(rect.left() + 24.0, rect.center().y), Vec2::splat(16.0));
-                paint_checkbox(p, cb, on);
-                let cols = [rect.left() + 48.0, rect.right() - 220.0];
-                paint_text(p, Pos2::new(cols[0], rect.top() + 10.0), Align2::LEFT_TOP, &a.name, sans(14.0), pal().TEXT, cols[1] - cols[0] - 16.0);
-                paint_text(p, Pos2::new(cols[0], rect.top() + 30.0), Align2::LEFT_TOP, &a.dir, sans(12.0), pal().TEXT2, cols[1] - cols[0] - 16.0);
-                p.text(Pos2::new(cols[1], rect.center().y), Align2::LEFT_CENTER, &a.modified, mono(12.0), pal().TEXT2);
-                p.text(Pos2::new(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, fmt_bytes(a.bytes), mono(12.0), pal().TEXT2);
-                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                if resp.clicked() {
-                    let pointer_on_box = resp.interact_pointer_pos().map(|p| p.x < rect.left() + 48.0).unwrap_or(false);
-                    if pointer_on_box || ui.input(|i| i.modifiers.command) {
-                        if on {
-                            self.selected.remove(&a.path);
-                        } else {
-                            self.selected.insert(a.path.clone());
-                        }
-                    } else {
-                        self.selected.clear();
-                        self.selected.insert(a.path.clone());
-                    }
-                    self.focus = Some(a.path.clone());
-                }
-            }
-        });
-        ui.add_space(8.0);
-        let _ = root;
-        ui.label(rt(
-            tf("select.shown", &[("shown", &shown.len()), ("total", &self.assemblies.len())]),
-            sans(12.0),
-            pal().TEXT2,
-        ));
-    }
-
-    fn folder_panel(&mut self, ui: &mut egui::Ui, root: &Path) {
-        egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(24)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 8.0;
-            label(ui, &t("folder.label"));
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                let f = self.batch_folder.clone().unwrap_or_else(|| root.to_path_buf());
-                let shown = match &self.batch_folder {
-                    None => t("folder.whole"),
-                    Some(b) => pack::rel_to(&[root.to_path_buf()], b),
-                };
-                let w = ui.available_width() - 160.0;
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
-                ui.painter().rect_filled(rect, CornerRadius::ZERO, pal().BG);
-                ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER_STRONG));
-                paint_text(ui.painter(), Pos2::new(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, &shown, sans(14.0), pal().TEXT, w - 32.0);
-                ui.add_space(16.0);
-                if button(ui, &t("select.choose_folder"), Kind::Tertiary, 144.0, 40.0, true).clicked() {
-                    self.open_folder_dialog(&ui.ctx().clone(), PickFor::Batch, t("folder.label"), Some(f.to_path_buf()), false);
-                }
-            });
-            if let Some(e) = &self.error {
-                ui.label(rt(e, sans(12.0), pal().RED));
-            }
-            ui.add_space(16.0);
-            let n = self.batch_list().len();
-            ui.label(rt(tn("folder.count", n, &[]), light(32.0), pal().TEXT));
-            ui.label(rt(t("folder.count_sub"), sans(14.0), pal().TEXT2));
-            ui.add_space(16.0);
-            checkbox(ui, &mut self.skip_sub, &t("folder.skip_sub"));
-            ui.label(rt(t("folder.skip_sub_help"), sans(12.0), pal().TEXT2));
-        });
-    }
-
-    fn preview_panel(&mut self, ui: &mut egui::Ui, root: &Path) {
-        let focus = match self.mode {
-            Mode::Pick => self.focus.clone().or_else(|| self.selected.iter().next().cloned()),
-            Mode::Folder => None,
-        };
-        egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.set_min_height(ui.available_height());
-            ui.spacing_mut().item_spacing.y = 4.0;
-            label(ui, &t("preview.label"));
-            ui.add_space(4.0);
-            let w = ui.available_width();
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * 0.75), Sense::hover());
-            ui.painter().rect_filled(rect, CornerRadius::ZERO, pal().BG);
-            match &focus {
-                Some(p) => {
-                    self.want_preview(p);
-                    match self.previews.get(p) {
-                        Some(Some(t)) => {
-                            ui.painter().image(t.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-                        }
-                        Some(None) => {
-                            ui.painter().text(rect.center(), Align2::CENTER_CENTER, t("preview.none"), sans(12.0), pal().TEXT2);
-                        }
-                        None => {
-                            ui.painter().text(rect.center(), Align2::CENTER_CENTER, t("preview.loading"), sans(12.0), pal().TEXT2);
-                        }
-                    }
-                    ui.add_space(12.0);
-                    if let Some(a) = self.assemblies.iter().find(|a| &a.path == p) {
-                        ui.label(rt(&a.name, semi(16.0), pal().TEXT));
-                        ui.label(rt(&a.dir, sans(12.0), pal().TEXT2));
-                        ui.add_space(8.0);
-                        ui.label(rt(tf("preview.modified", &[("date", &a.modified), ("size", &fmt_bytes(a.bytes))]), mono(12.0), pal().TEXT2));
-                    }
-                    ui.add_space(16.0);
-                    let n = self.selected.len();
-                    if n > 1 {
-                        ui.label(rt(tn("preview.selected", n, &[]), sans(12.0), pal().TEXT2));
-                    }
-                }
-                None => {
-                    let hint = if self.mode == Mode::Folder { t("preview.folder_hint") } else { t("preview.pick_hint") };
-                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, hint, sans(12.0), pal().TEXT2);
-                }
-            }
-            let _ = root;
-        });
     }
 
     fn footer_select(&mut self, ui: &mut egui::Ui) {
         let n = self.selection().len();
         let msg = match (self.project.is_some(), n) {
             (false, _) => t("select.footer.no_root"),
+            (true, _) if self.listing => t("select.looking"),
             (true, 0) => t("select.footer.none"),
             (true, n) => tn("select.footer.n", n, &[]),
         };
@@ -1643,12 +1485,118 @@ impl App {
         let hint = top_missing_folder(res);
         self.search_panel(ui, bad, hint);
         ui.add_space(SECTION_GAP);
-        let Some(res) = &self.result else { return };
+        self.check_list(ui, &roots);
+    }
 
+    /// Does `r` pass every filter but the status chips?
+    fn passes(&self, r: &Report, now: i64) -> bool {
+        if self.tops_only && self.is_sub.contains(&r.top) {
+            return false;
+        }
+        let newest = self.newest.get(&r.top).copied().unwrap_or(0);
+        let packed = self.history.get(&r.top).copied();
+        let ok = match self.f_packed {
+            PackedF::All => true,
+            PackedF::Never => packed.is_none(),
+            PackedF::Before => packed.is_some(),
+            PackedF::Changed => packed.is_some_and(|t| newest > t),
+        };
+        let day = 86_400;
+        let age = now - newest;
+        let ok = ok
+            && match self.f_age {
+                AgeF::Any => true,
+                AgeF::Week => age <= 7 * day,
+                AgeF::Month => age <= 30 * day,
+                AgeF::Year => age <= 365 * day,
+                AgeF::Older => age > 365 * day,
+            };
+        let mb = r.bytes as f64 / 1_048_576.0;
+        let ok = ok
+            && match self.f_size {
+                SizeF::Any => true,
+                SizeF::Small => mb < 10.0,
+                SizeF::Medium => (10.0..100.0).contains(&mb),
+                SizeF::Large => mb >= 100.0,
+            };
+        let f = self.search.trim().to_lowercase();
+        ok && (f.is_empty() || r.top.to_string_lossy().to_lowercase().contains(&f))
+    }
+
+    fn status_of(r: &Report) -> Show {
+        if !r.is_clean() {
+            Show::Problems
+        } else if !r.guessed.is_empty() {
+            Show::Old
+        } else {
+            Show::Complete
+        }
+    }
+
+    /// The filters, the list with a tick box per assembly, and the details of
+    /// the one that is open.
+    fn check_list(&mut self, ui: &mut egui::Ui, roots: &[PathBuf]) {
+        let now = unix_now() as i64;
+        section(ui, &t("check.list_title"), &t("check.list_help"), |_| {});
+
+        // Filters: search, then drop-down lists.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            ui.spacing_mut().interact_size.y = 40.0;
+            ui.spacing_mut().button_padding = Vec2::new(12.0, 10.0);
+            let combo_w = 170.0;
+            let tops_w = 250.0;
+            // The drop-downs grow with their text, so leave them some room.
+            let search_w = (ui.available_width() - tops_w - 3.0 * combo_w - 4.0 * 16.0 - 40.0).max(160.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                label(ui, &t("filter.search"));
+                egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::symmetric(12, 0)).show(ui, |ui| {
+                    ui.add_sized(
+                        [search_w - 24.0, 38.0],
+                        egui::TextEdit::singleline(&mut self.search)
+                            .hint_text(rt(t("select.search_hint"), sans(14.0), pal().TEXT_OFF))
+                            .font(sans(14.0))
+                            .frame(egui::Frame::NONE)
+                            .align(Align2::LEFT_CENTER),
+                    );
+                });
+            });
+            fn combo<T: PartialEq + Copy>(ui: &mut egui::Ui, id: &str, title: &str, w: f32, value: &mut T, opts: &[(T, String)]) {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    label(ui, title);
+                    let cur = opts.iter().find(|o| o.0 == *value).map(|o| o.1.clone()).unwrap_or_default();
+                    egui::ComboBox::from_id_salt(id).width(w).selected_text(rt(cur, sans(14.0), pal().TEXT)).show_ui(ui, |ui| {
+                        for (v, l) in opts {
+                            ui.selectable_value(value, *v, rt(l, sans(14.0), pal().TEXT));
+                        }
+                    });
+                });
+            }
+            let mut tops = self.tops_only;
+            combo(ui, "f_tops", &t("filter.show"), tops_w, &mut tops, &[(true, t("filter.tops_only")), (false, t("filter.all_asm"))]);
+            self.tops_only = tops;
+            combo(ui, "f_packed", &t("filter.packed"), combo_w, &mut self.f_packed, &[(PackedF::All, t("filter.any")), (PackedF::Never, t("filter.never")), (PackedF::Before, t("filter.before")), (PackedF::Changed, t("filter.changed"))]);
+            combo(ui, "f_age", &t("filter.age"), combo_w, &mut self.f_age, &[(AgeF::Any, t("filter.any_time")), (AgeF::Week, t("filter.week")), (AgeF::Month, t("filter.month")), (AgeF::Year, t("filter.year")), (AgeF::Older, t("filter.older"))]);
+            combo(ui, "f_size", &t("filter.size"), combo_w, &mut self.f_size, &[(SizeF::Any, t("filter.any_size")), (SizeF::Small, t("filter.small")), (SizeF::Medium, t("filter.medium")), (SizeF::Large, t("filter.large"))]);
+        });
+        ui.add_space(12.0);
+
+        let Some(res) = &self.result else { return };
+        let base: Vec<usize> = (0..res.reports.len()).filter(|&i| self.passes(&res.reports[i], now)).collect();
+        let count = |s: Show| base.iter().filter(|&&i| Self::status_of(&res.reports[i]) == s).count();
+        let (n_ok, n_bad, n_old) = (count(Show::Complete), count(Show::Problems), count(Show::Old));
         let mut show = self.show;
-        section(ui, &t("check.list_title"), &t("check.list_help"), |ui| {
+        let mut clear = false;
+        let filtered = show != Show::All || !self.tops_only || self.f_packed != PackedF::All || self.f_age != AgeF::Any || self.f_size != SizeF::Any || !self.search.is_empty();
+        ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            for (s, chip) in [(Show::Complete, tf("filter.complete", &[("n", &ok)])), (Show::Problems, tf("filter.problems", &[("n", &bad)])), (Show::All, tf("filter.all", &[("n", &total)]))] {
+            let mut chips = vec![(Show::All, tf("filter.all", &[("n", &base.len())])), (Show::Complete, tf("filter.complete", &[("n", &n_ok)])), (Show::Problems, tf("filter.problems", &[("n", &n_bad)]))];
+            if n_old > 0 {
+                chips.push((Show::Old, tf("filter.old", &[("n", &n_old)])));
+            }
+            for (s, chip) in chips {
                 let on = show == s;
                 let g = ui.painter().layout_no_wrap(chip, sans(12.0), pal().TEXT);
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 16.0, 24.0), Sense::click());
@@ -1659,72 +1607,157 @@ impl App {
                     show = s;
                 }
             }
+            if filtered {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let r = ui.add(egui::Label::new(rt(t("filter.clear"), sans(14.0), pal().LINK)).sense(Sense::click()));
+                    if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        clear = true;
+                    }
+                });
+            }
         });
-        self.show = show;
+        ui.add_space(12.0);
+        let rows: Vec<usize> = base.iter().copied().filter(|&i| show == Show::All || Self::status_of(&res.reports[i]) == show).collect();
 
+        // Header with a tick box for every row shown.
         let w = ui.available_width();
         let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
+        let c_mod = hr.right() - 620.0;
+        let c_files = hr.right() - 500.0;
+        let c_size = hr.right() - 440.0;
+        let c_status = hr.right() - 350.0;
+        let c_packed = hr.right() - 170.0;
         let p = ui.painter();
         p.rect_filled(hr, CornerRadius::ZERO, pal().BORDER);
-        let c_files = hr.right() - 340.0;
-        let c_size = hr.right() - 260.0;
-        let c_status = hr.right() - 180.0;
-        p.text(Pos2::new(hr.left() + 40.0, hr.center().y), Align2::LEFT_CENTER, t("col.assembly"), semi(14.0), pal().TEXT);
-        p.text(Pos2::new(c_files, hr.center().y), Align2::LEFT_CENTER, t("col.files"), semi(14.0), pal().TEXT);
-        p.text(Pos2::new(c_size, hr.center().y), Align2::LEFT_CENTER, t("col.size"), semi(14.0), pal().TEXT);
-        p.text(Pos2::new(c_status, hr.center().y), Align2::LEFT_CENTER, t("col.status"), semi(14.0), pal().TEXT);
+        let y = hr.center().y;
+        p.text(Pos2::new(hr.left() + 128.0, y), Align2::LEFT_CENTER, t("col.assembly"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(c_mod, y), Align2::LEFT_CENTER, t("col.modified"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(c_files, y), Align2::LEFT_CENTER, t("col.files"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(c_size, y), Align2::LEFT_CENTER, t("col.size"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(c_status, y), Align2::LEFT_CENTER, t("col.status"), semi(14.0), pal().TEXT);
+        p.text(Pos2::new(c_packed, y), Align2::LEFT_CENTER, t("col.packed"), semi(14.0), pal().TEXT);
+        let all_on = !rows.is_empty() && rows.iter().all(|&i| self.pick.contains(&res.reports[i].top));
+        let cb = Rect::from_center_size(Pos2::new(hr.left() + 24.0, y), Vec2::splat(16.0));
+        paint_checkbox(ui.painter(), cb, all_on);
+        let mut tick_all: Option<bool> = None;
+        if ui.interact(cb.expand(10.0), ui.scope_id().with("tick_all"), Sense::click()).on_hover_text(t("check.tick_shown")).clicked() {
+            tick_all = Some(!all_on);
+        }
 
-        let rows: Vec<usize> = res
-            .reports
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| match self.show {
-                Show::All => true,
-                Show::Problems => !r.is_clean(),
-                Show::Complete => r.is_clean(),
-            })
-            .map(|(i, _)| i)
-            .collect();
-
-        let mut toggle: Option<PathBuf> = None;
+        let mut toggle_open: Option<PathBuf> = None;
+        let mut toggle_pick: Option<PathBuf> = None;
         let mut wanted: Vec<PathBuf> = Vec::new();
+        let mut big: Option<PathBuf> = None;
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            for i in rows {
+            for &i in &rows {
                 let r = &res.reports[i];
                 let open = self.expanded.as_ref() == Some(&r.top);
+                let on = self.pick.contains(&r.top);
                 let w = ui.available_width();
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::click());
+                let box_r = Rect::from_min_size(rect.min, Vec2::new(48.0, 56.0));
+                let box_resp = ui.interact(box_r, ui.scope_id().with(("pick", &r.top)), Sense::click());
                 let p = ui.painter();
-                p.rect_filled(rect, CornerRadius::ZERO, if open { pal().LAYER_SELECTED } else if resp.hovered() { pal().LAYER_HOVER } else { pal().LAYER });
+                let hovered = resp.hovered() || box_resp.hovered();
+                p.rect_filled(rect, CornerRadius::ZERO, if open { pal().LAYER_SELECTED } else if hovered { pal().LAYER_HOVER } else { pal().LAYER });
                 if !open {
                     p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().BORDER));
                 }
-                chevron(p, Pos2::new(rect.left() + 20.0, rect.center().y), open);
+                paint_checkbox(p, Rect::from_center_size(box_r.center(), Vec2::splat(16.0)), on);
+                let th = Rect::from_min_size(Pos2::new(rect.left() + 48.0, rect.top() + 6.0), Vec2::new(60.0, 44.0));
+                p.rect_filled(th, CornerRadius::ZERO, pal().BG);
+                if ui.is_rect_visible(rect) {
+                    wanted.push(r.top.clone());
+                }
+                if let Some(Some(tex)) = self.previews.get(&r.top) {
+                    p.image(tex.id(), th, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                }
                 let name = r.top.file_stem().unwrap_or_default().to_string_lossy().to_string();
-                let dir = r.top.parent().map(|d| pack::rel_to(&roots, d)).unwrap_or_default();
-                paint_text(p, Pos2::new(rect.left() + 40.0, rect.top() + 10.0), Align2::LEFT_TOP, &name, sans(14.0), pal().TEXT, c_files - rect.left() - 56.0);
-                paint_text(p, Pos2::new(rect.left() + 40.0, rect.top() + 30.0), Align2::LEFT_TOP, &dir, sans(12.0), pal().TEXT2, c_files - rect.left() - 56.0);
-                p.text(Pos2::new(c_files, rect.center().y), Align2::LEFT_CENTER, (r.included.len() + r.drawings.len()).to_string(), mono(12.0), pal().TEXT);
-                p.text(Pos2::new(c_size, rect.center().y), Align2::LEFT_CENTER, fmt_bytes(r.bytes), mono(12.0), pal().TEXT);
+                let dir = r.top.parent().map(|d| pack::rel_to(roots, d)).unwrap_or_default();
+                let x = rect.left() + 128.0;
+                paint_text(p, Pos2::new(x, rect.top() + 10.0), Align2::LEFT_TOP, &name, sans(14.0), pal().TEXT, c_mod - x - 16.0);
+                paint_text(p, Pos2::new(x, rect.top() + 30.0), Align2::LEFT_TOP, &dir, sans(12.0), pal().TEXT2, c_mod - x - 16.0);
+                let cy = rect.center().y;
+                let newest = self.newest.get(&r.top).copied().unwrap_or(0);
+                p.text(Pos2::new(c_mod, cy), Align2::LEFT_CENTER, fmt_unix_date(newest), mono(12.0), pal().TEXT);
+                p.text(Pos2::new(c_files, cy), Align2::LEFT_CENTER, (r.included.len() + r.drawings.len()).to_string(), mono(12.0), pal().TEXT);
+                p.text(Pos2::new(c_size, cy), Align2::LEFT_CENTER, fmt_bytes(r.bytes), mono(12.0), pal().TEXT);
                 let (tag_t, c) = status_tag(r);
-                paint_tag(p, Pos2::new(c_status, rect.center().y), &tag_t, c);
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    toggle = Some(r.top.clone());
+                paint_tag(p, Pos2::new(c_status, cy), &tag_t, c);
+                match self.history.get(&r.top) {
+                    Some(&when) if newest > when => paint_tag(p, Pos2::new(c_packed, cy), &t("packed.changed"), pal().TAG_BLUE),
+                    Some(&when) => paint_tag(p, Pos2::new(c_packed, cy), &fmt_unix_date(when), pal().TAG_GRAY),
+                    None => {
+                        p.text(Pos2::new(c_packed, cy), Align2::LEFT_CENTER, t("packed.never"), sans(12.0), pal().TEXT2);
+                    }
+                }
+                if let Some(&when) = self.history.get(&r.top) {
+                    let tr = Rect::from_min_size(Pos2::new(c_packed, rect.top()), Vec2::new(rect.right() - c_packed, 56.0));
+                    ui.interact(tr, ui.scope_id().with(("packed", &r.top)), Sense::hover()).on_hover_text(tf("packed.tip", &[("date", &fmt_unix_date(when))]));
+                }
+                if box_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    toggle_pick = Some(r.top.clone());
+                } else if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    toggle_open = Some(r.top.clone());
                 }
                 if open {
                     wanted.push(r.top.clone());
-                    egui::Frame::new().fill(pal().LAYER_SELECTED).inner_margin(Margin { left: 40, right: 16, top: 0, bottom: 16 }).show(ui, |ui| {
+                    egui::Frame::new().fill(pal().LAYER_SELECTED).inner_margin(Margin { left: 48, right: 16, top: 0, bottom: 16 }).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        self.details(ui, r, &roots, &mut wanted);
+                        self.details(ui, r, roots, &mut wanted, &mut big);
                     });
                     let lr = ui.min_rect();
                     ui.painter().line_segment([Pos2::new(lr.left(), ui.cursor().top()), Pos2::new(lr.right(), ui.cursor().top())], Stroke::new(1.0, pal().BORDER));
                 }
             }
         });
-        if let Some(t) = toggle {
+        if rows.is_empty() {
+            ui.add_space(16.0);
+            ui.label(rt(t("filter.none"), sans(14.0), pal().TEXT2));
+        }
+        // Count and a quick way to tick every row shown.
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.label(rt(tf("check.shown", &[("n", &rows.len()), ("total", &res.reports.len())]), sans(12.0), pal().TEXT2));
+            if !rows.is_empty() {
+                let txt = if all_on { t("check.untick_shown") } else { tf("check.tick_shown_n", &[("n", &rows.len())]) };
+                let l = ui.add(egui::Label::new(rt(txt, sans(12.0), pal().LINK)).sense(Sense::click()));
+                if l.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    tick_all = Some(!all_on);
+                }
+            }
+        });
+        let shown: Vec<PathBuf> = rows.iter().map(|&i| res.reports[i].top.clone()).collect();
+        self.show = show;
+        if let Some(on) = tick_all {
+            for p in shown {
+                if on {
+                    self.pick.insert(p);
+                } else {
+                    self.pick.remove(&p);
+                }
+            }
+        }
+        if let Some(p) = toggle_pick {
+            if !self.pick.remove(&p) {
+                self.pick.insert(p);
+            }
+        }
+        if let Some(t) = toggle_open {
             self.expanded = if self.expanded.as_ref() == Some(&t) { None } else { Some(t) };
+        }
+        if big.is_some() {
+            self.big_preview = big;
+        }
+        if clear {
+            self.show = Show::All;
+            self.tops_only = true;
+            self.f_packed = PackedF::All;
+            self.f_age = AgeF::Any;
+            self.f_size = SizeF::Any;
+            self.search.clear();
         }
         for w in wanted {
             self.want_preview(&w);
@@ -1798,15 +1831,18 @@ impl App {
         }
     }
 
-    fn details(&self, ui: &mut egui::Ui, r: &Report, roots: &[PathBuf], wanted: &mut Vec<PathBuf>) {
+    fn details(&self, ui: &mut egui::Ui, r: &Report, roots: &[PathBuf], wanted: &mut Vec<PathBuf>, big: &mut Option<PathBuf>) {
         ui.spacing_mut().item_spacing = Vec2::new(16.0, 8.0);
         ui.horizontal_top(|ui| {
-            // picture
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(288.0, 216.0), Sense::hover());
+            // picture: click to see it large
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(288.0, 216.0), Sense::click());
             ui.painter().rect_filled(rect, CornerRadius::ZERO, pal().LAYER);
             match self.previews.get(&r.top) {
-                Some(Some(t)) => {
-                    ui.painter().image(t.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                Some(Some(tex)) => {
+                    ui.painter().image(tex.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                    if resp.on_hover_text(t("details.enlarge")).on_hover_cursor(egui::CursorIcon::ZoomIn).clicked() {
+                        *big = Some(r.top.clone());
+                    }
                 }
                 Some(None) => {
                     ui.painter().text(rect.center(), Align2::CENTER_CENTER, t("details.no_preview"), sans(12.0), pal().TEXT2);
@@ -1885,15 +1921,19 @@ impl App {
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
                 for p in parts {
                     wanted.push(p.clone());
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(128.0, 120.0), Sense::hover());
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(128.0, 120.0), Sense::click());
                     let img = Rect::from_min_size(rect.min, Vec2::new(128.0, 96.0));
                     ui.painter().rect_filled(img, CornerRadius::ZERO, pal().LAYER);
+                    let has = matches!(self.previews.get(p), Some(Some(_)));
                     if let Some(Some(t)) = self.previews.get(p) {
                         ui.painter().image(t.id(), img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                     }
                     let n = p.file_name().unwrap_or_default().to_string_lossy().to_string();
                     paint_text(ui.painter(), Pos2::new(rect.left(), rect.bottom() - 2.0), Align2::LEFT_BOTTOM, &n, sans(12.0), pal().TEXT2, 128.0);
-                    resp.on_hover_text(pack::rel_to(roots, p));
+                    let resp = resp.on_hover_text(pack::rel_to(roots, p));
+                    if has && resp.on_hover_cursor(egui::CursorIcon::ZoomIn).clicked() {
+                        *big = Some(p.clone());
+                    }
                 }
                 if r.included.len() > 9 {
                     ui.label(rt(tf("details.more", &[("n", &(r.included.len() - 9))]), sans(12.0), pal().TEXT2));
@@ -1903,16 +1943,58 @@ impl App {
     }
 
     fn footer_check(&mut self, ui: &mut egui::Ui) {
-        let (ok, total) = self.result.as_ref().map(|r| (r.ok_count(), r.reports.len())).unwrap_or((0, 0));
-        ui.label(rt(tf("check.footer", &[("ok", &ok), ("total", &total)]), sans(14.0), pal().TEXT));
+        let picked = self.to_pack();
+        let n = picked.len();
+        let bytes: u64 = picked.iter().map(|r| r.bytes).sum();
+        let bad = picked.iter().filter(|r| !r.is_clean()).count();
+        let mut msg = if n == 0 { t("check.footer_none") } else { tf("check.footer_n", &[("n", &tn("check.picked", n, &[])), ("size", &fmt_bytes(bytes))]) };
+        if bad > 0 {
+            msg += &format!(" · {}", tn("check.footer_bad", bad, &[]));
+        }
+        ui.label(rt(msg, sans(14.0), pal().TEXT));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if button(ui, &t("check.continue"), Kind::Primary, 220.0, 64.0, total > 0).clicked() {
+            if button(ui, &t("check.continue"), Kind::Primary, 220.0, 64.0, n > 0).clicked() {
                 self.stage = Stage::Review;
             }
             if button(ui, &t("common.back"), Kind::Secondary, 160.0, 64.0, true).clicked() {
                 self.stage = Stage::Select;
             }
         });
+    }
+
+    /// A preview picture at full size, over the page. Esc or a click outside closes it.
+    fn big_preview_modal(&mut self, ctx: &egui::Context) {
+        let Some(p) = self.big_preview.clone() else { return };
+        let Some(Some(tex)) = self.previews.get(&p) else {
+            self.big_preview = None;
+            return;
+        };
+        let tex = tex.clone();
+        let screen = ctx.content_rect();
+        let mut close = false;
+        let m = egui::Modal::new(egui::Id::unique("big_preview")).frame(egui::Frame::new().fill(pal().LAYER).inner_margin(Margin::same(16))).show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.horizontal(|ui| {
+                ui.label(rt(p.file_name().unwrap_or_default().to_string_lossy(), semi(16.0), pal().TEXT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let r = ui.add(egui::Label::new(rt(t("common.close"), sans(14.0), pal().LINK)).sense(Sense::click()));
+                    if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        close = true;
+                    }
+                });
+            });
+            let size = tex.resolution_vec2();
+            let s = ((screen.width() - 96.0) / size.x).min((screen.height() - 160.0) / size.y).min(1.5);
+            let (rect, resp) = ui.allocate_exact_size(size * s, Sense::click());
+            ui.painter().image(tex.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+            if resp.clicked() {
+                close = true;
+            }
+            ui.label(rt(pack::rel_to(&self.roots, &p), sans(12.0), pal().TEXT2));
+        });
+        if close || m.should_close() {
+            self.big_preview = None;
+        }
     }
 
     // ------------------------------------------------------------ 4 pack: where and what name
@@ -1966,17 +2048,14 @@ impl App {
         ui.add_space(SECTION_GAP);
 
         // 2. what: one row per assembly, with the zip name to edit
-        let mut only_complete = self.only_complete;
-        section(ui, &t("review.zips"), &t("review.zips_help"), |ui| {
-            checkbox(ui, &mut only_complete, &t("check.only_complete"));
-        });
-        self.only_complete = only_complete;
+        section(ui, &t("review.zips"), &t("review.zips_help"), |_| {});
+        let pick = self.pick.clone();
         let onshape = self.format == pack::Format::Onshape;
         let roots = self.roots.clone();
         let Some(res) = self.result.as_mut() else { return };
         // names in use, to warn about two zips with the same name
         let mut count: HashMap<String, usize> = HashMap::new();
-        for r in res.reports.iter().filter(|r| !only_complete || r.is_clean()) {
+        for r in res.reports.iter().filter(|r| pick.contains(&r.top)) {
             let custom = pack::clean_zip_stem(&r.zip_stem);
             let stem = if custom.is_empty() { r.top.file_stem().unwrap_or_default().to_string_lossy().to_string() } else { custom };
             *count.entry(stem.to_lowercase()).or_default() += 1;
@@ -1994,8 +2073,9 @@ impl App {
         p.text(Pos2::new(hr.left() + c_size, hr.center().y), Align2::LEFT_CENTER, t("col.size"), semi(14.0), pal().TEXT);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            for r in res.reports.iter_mut() {
-                let packed = !only_complete || r.is_clean();
+            for r in res.reports.iter_mut().filter(|r| pick.contains(&r.top)) {
+                let packed = true;
+                let incomplete = (!r.is_clean()).then(|| tf("review.incomplete", &[("status", &status_tag(r).0)]));
                 let default_stem = r.top.file_stem().unwrap_or_default().to_string_lossy().to_string();
                 let custom = pack::clean_zip_stem(&r.zip_stem);
                 let stem = if custom.is_empty() { default_stem.clone() } else { custom };
@@ -2018,11 +2098,10 @@ impl App {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(rt(&default_stem, sans(14.0), fg));
                             ui.label(rt(r.top.parent().map(|d| pack::rel_to(&roots, d)).unwrap_or_default(), sans(12.0), pal().TEXT2));
+                            if let Some(msg) = &incomplete {
+                                ui.label(rt(msg, sans(12.0), pal().RED));
+                            }
                         });
-                        if !packed {
-                            ui.label(rt(t("review.not_packed"), sans(12.0), pal().TEXT2));
-                            return;
-                        }
                         if r.zip_stem.is_empty() {
                             r.zip_stem = default_stem.clone();
                         }
@@ -2247,7 +2326,7 @@ impl App {
         ui.add_space(24.0);
 
         // Assemblies that were not packed, and how to get them packed.
-        if not_packed > 0 {
+        if not_packed > 0 && !res.stopped {
             egui::Frame::new().fill(pal().WARN_BG).inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal_top(|ui| {
@@ -2383,6 +2462,7 @@ impl App {
             open_path(&p);
         }
         if go_find {
+            self.unsplit();
             self.stage = Stage::Check;
         }
     }
@@ -2391,6 +2471,7 @@ impl App {
         let r = ui.add(egui::Label::new(rt(t("done.again"), sans(14.0), pal().LINK)).sense(Sense::click()));
         if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.result = None;
+            self.rest.clear();
             self.stage = Stage::Select;
         }
         let (dir, rep) = match &self.result {
@@ -2542,6 +2623,32 @@ fn settings_file(name: &str) -> Option<PathBuf> {
         std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))
     }?;
     Some(base.join("SW Pack").join(name))
+}
+
+fn is_asm(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("sldasm"))
+}
+
+/// The pack history: one line per assembly, "unix seconds<TAB>path".
+fn load_history() -> HashMap<PathBuf, i64> {
+    load_setting("pack_history.txt")
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let (t, p) = l.split_once('\t')?;
+            Some((PathBuf::from(p), t.parse().ok()?))
+        })
+        .collect()
+}
+
+fn save_history(h: &HashMap<PathBuf, i64>) {
+    let mut v: Vec<String> = h.iter().map(|(p, t)| format!("{t}\t{}", p.to_string_lossy())).collect();
+    v.sort();
+    save_setting("pack_history.txt", &v.join("\n"));
+}
+
+fn fmt_unix_date(secs: i64) -> String {
+    jiff::Timestamp::from_second(secs).map(|ts| ts.to_zoned(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d").to_string()).unwrap_or_default()
 }
 
 fn load_setting(name: &str) -> Option<String> {

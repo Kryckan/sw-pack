@@ -6,6 +6,27 @@ All notable changes to SW Pack. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-11
+
+### Added
+
+- Filters on the list of assemblies: status (complete, missing files, older
+  format), top assemblies only or sub-assemblies too, packed before (never,
+  packed, changed since packed), when it changed, size, and search by name or
+  folder. "Tick all shown" ticks every row that passes the filters.
+- Pack history: SW Pack remembers when each assembly was packed and shows it
+  in the list, or "Changed since" when a file of it changed after packing.
+- Click a picture to see it large.
+- Recent folders on the first page.
+
+### Changed
+
+- Check first, then choose: step 1 only chooses the folder, every assembly in
+  it is checked, and you tick what to pack on the check page. The complete top
+  assemblies are ticked to begin with. The "Whole folder" tab is gone.
+- Assemblies with missing files can be packed: tick them, and the Pack page
+  says what is missing. The "Pack only complete assemblies" box is gone.
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
@@ -144,7 +165,8 @@ All notable changes to SW Pack. The format follows
 - Choosable destination folder.
 - Command line with `--root`, `--asm`, `--folder`, `--top-only`, `--out` and `--check`.
 
-[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Kryckan/sw-pack/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Kryckan/sw-pack/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Kryckan/sw-pack/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Kryckan/sw-pack/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Kryckan/sw-pack/compare/v0.4.0...v0.5.0
